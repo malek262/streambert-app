@@ -512,6 +512,8 @@ export default function TVPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [srcId.id]);
   const [playerFullscreen, setPlayerFullscreen] = useState(false);
+  const playerFullscreenRef = useRef(false);
+  playerFullscreenRef.current = playerFullscreen;
   const [pipOpen, setPipOpen] = useState(false);
   const pipUrlRef = useRef(null);
   const pipWebContentsIdRef = useRef(null); // cached WebContents ID of the pop-out window
@@ -525,6 +527,11 @@ export default function TVPage({
   const sourceRef = useRef(null);
   const playerWrapRef = useRef(null);
   const webviewRef = useRef(null);
+  const [webviewGuest, setWebviewGuest] = useState(null);
+  const setWebviewRef = useCallback((guest) => {
+    webviewRef.current = guest;
+    setWebviewGuest(guest);
+  }, []);
   // The app's own subtitle layer: search, load, sync, and the switch that
   // turns the provider's captions off.
   const appSubs = useAppSubtitles({
@@ -2307,6 +2314,7 @@ export default function TVPage({
   useEffect(() => {
     if (!playing) return undefined;
     const mark = (on) => {
+      playerFullscreenRef.current = on;
       setPlayerFullscreen(on);
       if (on) document.documentElement.setAttribute("data-player-fullscreen", "1");
       else document.documentElement.removeAttribute("data-player-fullscreen");
@@ -2316,6 +2324,16 @@ export default function TVPage({
       if (id != null)
         window.electron?.syncGuestFullscreen?.({ webContentsId: id, active: on });
     };
+    if (playerFullscreenRef.current || document.fullscreenElement) mark(true);
+    const guest = webviewGuest;
+    const syncGuestAfterNavigation = () => {
+      syncGuest(
+        !!document.fullscreenElement ||
+          document.documentElement.hasAttribute("data-player-fullscreen"),
+      );
+    };
+    guest?.addEventListener("dom-ready", syncGuestAfterNavigation);
+    guest?.addEventListener("did-finish-load", syncGuestAfterNavigation);
     // The browser can refuse to fullscreen the host element (it may have no
     // user gesture of its own); the window itself then goes fullscreen, so the
     // button never leaves the player enlarged inside a windowed app.
@@ -2384,6 +2402,8 @@ export default function TVPage({
       syncGuest(active);
     });
     return () => {
+      guest?.removeEventListener("dom-ready", syncGuestAfterNavigation);
+      guest?.removeEventListener("did-finish-load", syncGuestAfterNavigation);
       document.removeEventListener("keydown", onKey, true);
       if (enterH) window.electron?.offWebviewEnterFullscreen?.(enterH);
       if (leaveH) window.electron?.offWebviewLeaveFullscreen?.(leaveH);
@@ -2391,13 +2411,14 @@ export default function TVPage({
       if (windowH) window.electron?.offWindowFullscreenChanged?.(windowH);
       document.documentElement.removeAttribute("data-player-fullscreen");
     };
-  }, [playing]);
+  }, [playing, webviewGuest]);
 
   // Keep the app in step with the browser: Esc leaves fullscreen without the
   // guest asking for it, and the guest's frames have to be told.
   useEffect(() => {
     const onChange = () => {
       const active = !!document.fullscreenElement;
+      playerFullscreenRef.current = active;
       setPlayerFullscreen(active);
       if (active) document.documentElement.setAttribute("data-player-fullscreen", "1");
       else document.documentElement.removeAttribute("data-player-fullscreen");
@@ -3087,7 +3108,7 @@ export default function TVPage({
                   </button>
                 </div>
                 <PlayerGuest
-                  ref={webviewRef}
+                  ref={setWebviewRef}
                   // A fresh guest per UA mode: loadURL's userAgent override sticks
                   // to the WebContents, so it can't be unset on a reused webview.
                   key={sourceUsesCleanUa(playerSource) ? "ua-clean" : "ua-default"}

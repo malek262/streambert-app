@@ -5,6 +5,7 @@ import {
   parseAkwamContentUrl,
   parseAkwamEpisodes,
   parseAkwamSearch,
+  parseAkwamWatchLink,
   parseAkwamWatchLinks,
   parseAlooySearch,
   parseAlooyWatch,
@@ -185,6 +186,27 @@ test("parses Akwam episode lists and JSON-LD contentUrl", () => {
     "https://s203d1.dl365s.com/download/1796416846/6b11d3/Akane.Banashi.S01E04.mp4",
   );
   assert.equal(parseAkwamContentUrl("<div>nothing</div>"), null);
+});
+
+test("parses Akwam's Dexter season-one episode and watch-page markup", () => {
+  const series = `<a href="https://akwam.ss/episode/88376/dexter-resurrection/الحلقة-1">حلقة 1 : مسلسل Dexter: Resurrection 1</a>
+    <a href="https://akwam.ss/episode/88376/dexter-resurrection/الحلقة-1"><img alt="1 : 1"></a>
+    <a href="https://akwam.ss/episode/88377/dexter-resurrection/الحلقة-2">حلقة 2 : مسلسل Dexter: Resurrection 2</a>`;
+  const episodes = parseAkwamEpisodes(series);
+  assert.deepEqual(episodes.map(({ number }) => number), [1, 2]);
+  assert.equal(episodes[0].url, "https://akwam.ss/episode/88376/dexter-resurrection/الحلقة-1");
+
+  const episode = `<a class="link-btn link-show" href="https://akwam.ss/watch/164055/88376/dexter-resurrection/%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1">مشاهدة</a>`;
+  assert.equal(
+    parseAkwamWatchLink(episode),
+    "https://akwam.ss/watch/164055/88376/dexter-resurrection/%D8%A7%D9%84%D8%AD%D9%84%D9%82%D8%A9-1",
+  );
+
+  const watch = `<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"https://s302d1.dl365s.com/download/1798030139/6b2a71bb5d500/dexter.resurrection.s01e01.1080p.web.AKWAM.mp4"}</script>`;
+  assert.equal(
+    parseAkwamContentUrl(watch),
+    "https://s302d1.dl365s.com/download/1798030139/6b2a71bb5d500/dexter.resurrection.s01e01.1080p.web.AKWAM.mp4",
+  );
 });
 
 // ── Mycima ──────────────────────────────────────────────────────────────────
