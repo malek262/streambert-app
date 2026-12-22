@@ -423,6 +423,20 @@ test("one MP4 quality is not shown as a choice and a native error offers a manua
   assert.equal(reloads(), 1);
 });
 
+test("HLS keeps the highest starting level, resume position and manual quality controls", () => {
+  const Hls = fakeHls();
+  const { get } = openPlayer({ url: hlsUrl, kind: "m3u8", startTime: 12 }, Hls);
+  const hls = Hls.instance;
+  hls.emit(Hls.Events.MANIFEST_PARSED);
+  assert.equal(hls.startLevel, hls.levels.length - 1);
+  assert.deepEqual(hls.starts, [12]);
+  assert.equal(get("qlabel").textContent, "Auto");
+  get("qmenu").children[2].emit("click");
+  assert.equal(hls.currentLevel, 1);
+  get("qmenu").children[0].emit("click");
+  assert.equal(hls.currentLevel, -1);
+});
+
 for (const type of ["MEDIA_ERROR", "NETWORK_ERROR"]) {
   test(`bounds repeated fatal HLS ${type === "MEDIA_ERROR" ? "media" : "network"} failures`, () => {
     const Hls = fakeHls();

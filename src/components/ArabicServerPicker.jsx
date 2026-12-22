@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { CloseIcon } from "./Icons";
 import PlayerGuest from "./PlayerGuest";
 import { resolveArabicServerFlow, resolveWebviewStream } from "../utils/arabicSourceFlow";
-import { clearGamepadFocus, getGamepadFocus, setGamepadFocus } from "../utils/gamepadSpatialNav";
+import { focusDialogControl } from "../utils/gamepadSpatialNav";
+import { isTv } from "../platform/capabilities";
 import { storage } from "../utils/storage";
 
 /**
@@ -35,12 +36,10 @@ export default function ArabicServerPicker({
   const loading = pending != null;
 
   useEffect(() => {
-    const previous = getGamepadFocus() || document.activeElement;
-    setGamepadFocus(panel.current.querySelector(".arabic-picker__item:not(:disabled)"));
+    const restore = focusDialogControl(panel.current.querySelector(".arabic-picker__item:not(:disabled)"), isTv);
     return () => {
       controller.current?.abort();
-      clearGamepadFocus();
-      if (previous?.isConnected) previous.focus?.({ preventScroll: true });
+      restore();
     };
   }, []);
 

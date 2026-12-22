@@ -3,7 +3,10 @@
 //
 // Releases are published on the owner's GitHub repository.
 
+import { fetchWithTimeout } from "./fetchWithTimeout.mjs";
+
 export const GITHUB_REPO = "malek262/streambert-app";
+export const autoCheckEnabled = (value) => value == null || !!value;
 
 // ── Source registry ───────────────────────────────────────────────────────────
 // Each entry just describes *where* to fetch from and how to build the
@@ -55,12 +58,13 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
 
   const currentVersion = await getCurrentVersion();
 
-  const res = await fetch(cfg.apiUrl, {
-    headers: cfg.headers,
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!res.ok) throw new Error(`${cfg.label} API error ${res.status}`);
-  const releases = await res.json();
+  const releases = await fetchWithTimeout(
+    cfg.apiUrl, { headers: cfg.headers, cache: "no-cache", redirect: "error" }, 8000,
+    (res) => {
+      if (!res.ok) throw new Error(`${cfg.label} API error ${res.status}`);
+      return res.json();
+    },
+  );
 
   // Skip pre-releases and drafts, only consider stable published releases
   const data = Array.isArray(releases)
@@ -75,6 +79,7 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
 
   // Map release assets to install formats.
   const assets = {};
+  let apkDigest = null;
   for (const asset of data.assets || []) {
     const name = (asset.name || "").toLowerCase();
     const downloadUrl = asset.browser_download_url;
@@ -85,7 +90,11 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
     else if (name.endsWith(".pacman") || name.endsWith(".pkg.tar.zst")) assets.pacman = downloadUrl;
     else if (name.endsWith(".rpm")) assets.rpm = downloadUrl;
     else if (name.endsWith(".dmg")) assets.dmg = downloadUrl;
-    else if (name.endsWith(".apk")) assets.apk = downloadUrl;
+    else if (name === `streambert-${latestRaw}-android.apk` &&
+      downloadUrl === `https://github.com/${GITHUB_REPO}/releases/download/v${latestRaw}/${name}`) {
+      assets.apk = downloadUrl;
+      apkDigest = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest)?.[1] || null;
+    }
   }
 
   return {
@@ -96,6 +105,7 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
     url,
     changelog: data.body || "",
     assets,
+    apkDigest,
     hasUpdate: latestRaw !== "" && semverGt(latestParts, currentParts),
   };
 }

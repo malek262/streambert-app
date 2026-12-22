@@ -24,6 +24,7 @@ import { SUBTITLE_LANGUAGES } from "../utils/subtitles";
 import { RATING_COUNTRIES } from "../utils/ageRating";
 import { WarningIcon } from "../components/Icons";
 import {
+  autoCheckEnabled,
   checkForUpdatesWithFallback,
   UPDATE_SOURCES,
   DEFAULT_UPDATE_SOURCE,
@@ -586,7 +587,7 @@ function VersionSection() {
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [autoCheck, setAutoCheck] = useState(() => {
     const stored = storage.get(STORAGE_KEYS.AUTO_CHECK_UPDATES);
-    return stored === null || stored === undefined ? true : !!stored;
+    return autoCheckEnabled(stored);
   });
   const [autoSaved, setAutoSaved] = useState(false);
   const [currentVersion, setCurrentVersion] = useState("0.0.0");

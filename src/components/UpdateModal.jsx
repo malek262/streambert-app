@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from "react";
+import { isTv } from "../platform/capabilities";
+import { focusDialogControl, getGamepadFocus, setGamepadFocus } from "../utils/gamepadSpatialNav";
 
 // ── Image component that proxies through Electron main process ────────────────
 // Fixes Codeberg (and other external) images being blocked by Electron's CSP.
@@ -442,19 +444,26 @@ export default function UpdateModal({
   const { latest, current, url, changelog, assets, sourceLabel } = updateInfo;
 
   const [phase, setPhase] = useState("idle"); // idle | downloading | installing | done | error
-  const [format, setFormat] = useState(null); // "appimage" | "deb" | "exe" | "dmg" | null
+  const [installHint, setInstallHint] = useState("");
+  const [format, setFormat] = useState(undefined);
+  const installRef = useRef(null);
+  const closeRef = useRef(null);
   const [progress, setProgress] = useState(0);
   const [progressLabel, setProgressLabel] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const cancelRef = useRef(false);
+  const apkPending = useRef(false);
 
   // Detect install format on mount
   useEffect(() => {
-    if (!window.electron?.detectUpdateFormat) return;
+    if (!window.electron?.detectUpdateFormat) {
+      setFormat(null);
+      return;
+    }
     let mounted = true;
     window.electron.detectUpdateFormat().then((fmt) => {
       if (mounted) setFormat(fmt);
-    });
+    }).catch(() => { if (mounted) setFormat(null); });
     return () => {
       mounted = false;
     };
@@ -465,18 +474,34 @@ export default function UpdateModal({
     if (!window.electron?.onUpdateProgress) return;
     const handler = window.electron.onUpdateProgress((data) => {
       setProgress(data.percent ?? 0);
-      setProgressLabel(data.label ?? "");
+      setProgressLabel(data.label ?? (data.stage === "downloading" ? "Downloading APK…" : ""));
     });
     return () => window.electron.offUpdateProgress(handler);
   }, []);
 
   const assetUrl = format && assets?.[format];
-  const canInstall =
-    format && assetUrl && activeDownloads === 0 && phase === "idle";
+  const hasAsset = !!assetUrl && (format !== "apk" || /^[a-f0-9]{64}$/i.test(updateInfo.apkDigest));
+  const canInstall = hasAsset && activeDownloads === 0 && phase === "idle";
+
+  useEffect(() => {
+    const restore = focusDialogControl(closeRef.current, isTv);
+    return () => {
+      if (apkPending.current) window.electron?.cancelUpdate?.();
+      restore();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isTv || getGamepadFocus()) {
+      setGamepadFocus(canInstall ? installRef.current : closeRef.current, { scroll: false });
+    }
+  }, [canInstall]);
 
   const handleInstall = async () => {
-    if (!canInstall) return;
+    if (!canInstall || apkPending.current) return;
+    apkPending.current = format === "apk";
     cancelRef.current = false;
+    setInstallHint("");
     setPhase("downloading");
     setProgress(0);
     setProgressLabel("Preparing…");
@@ -485,21 +510,32 @@ export default function UpdateModal({
       const result = await window.electron.downloadAndInstallUpdate({
         url: assetUrl,
         format,
+        ...(format === "apk" && { version: latest, digest: updateInfo.apkDigest }),
       });
       if (cancelRef.current) return;
       if (!result.ok) throw new Error(result.error || "Update failed");
+      if (format === "apk") {
+        setInstallHint(result.stage === "permission"
+          ? "Allow installs from Streambert in Android settings, then select Install Update again."
+          : "Confirm the update in Android. If you cancelled, select Install Update to retry.");
+        setPhase("idle");
+        return;
+      }
       setPhase("installing");
       setProgressLabel("Launching installer…");
     } catch (e) {
       if (cancelRef.current) return;
       setPhase("error");
       setErrorMsg(e.message || "Update failed");
+    } finally {
+      apkPending.current = false;
     }
   };
 
   const handleCancel = () => {
     if (phase === "downloading") {
       cancelRef.current = true;
+      apkPending.current = false;
       window.electron?.cancelUpdate?.();
     }
     onClose();
@@ -510,6 +546,7 @@ export default function UpdateModal({
       appimage: "AppImage",
       deb: ".deb package",
       pacman: ".pacman (Arch)",
+      apk: "Android TV APK",
       exe: "Windows installer",
       dmg: "macOS installer (Universal)",
     }[format] || "installer";
@@ -518,11 +555,15 @@ export default function UpdateModal({
 
   return (
     <div
+      className="update-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Streambert update"
       onClick={busy ? undefined : handleCancel}
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 6000,
+        zIndex: 10020,
         background: "rgba(0,0,0,0.78)",
         backdropFilter: "blur(10px)",
         display: "flex",
@@ -715,36 +756,14 @@ export default function UpdateModal({
           )}
 
           {/* No format detected warning */}
-          {!format && phase === "idle" && (
+          {installHint && <p role="status" style={{ marginBottom: 12 }}>{installHint}</p>}
+          {format !== undefined && !hasAsset && phase === "idle" && (
             <div
               style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12 }}
             >
-              {assets?.apk ? (
-                <>
-                  This build cannot install an update by itself. Download{" "}
-                  <a
-                    href={assets.apk}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.electron?.openExternal(assets.apk);
-                    }}
-                    style={{ color: "var(--red)", cursor: "pointer" }}
-                  >
-                    the APK
-                  </a>{" "}
-                  and install it over this app, or open the{" "}
-                  <a
-                    href={url}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.electron?.openExternal(url);
-                    }}
-                    style={{ color: "var(--red)", cursor: "pointer" }}
-                  >
-                    {sourceLabel || "GitHub"} releases page
-                  </a>
-                  .
-                </>
+              {isTv ? (
+                format === "apk" ? "The release APK or its SHA-256 checksum is missing. Check again later."
+                  : "In-app updates require a signed Streambert release."
               ) : (
                 <>
                   Could not detect install format. Use the{" "}
@@ -845,7 +864,7 @@ export default function UpdateModal({
 
           {/* Buttons */}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <button className="btn btn-ghost" onClick={handleCancel}>
+            <button ref={closeRef} className="btn btn-ghost" data-gamepad-close onClick={handleCancel}>
               {phase === "downloading" ? "Cancel" : "Close"}
             </button>
             {phase === "idle" && (
@@ -873,6 +892,7 @@ export default function UpdateModal({
                   {sourceLabel || "GitHub"} ↗
                 </a>
                 <button
+                  ref={installRef}
                   className="btn"
                   disabled={!canInstall}
                   onClick={handleInstall}

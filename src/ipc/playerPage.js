@@ -180,7 +180,7 @@ video::cue{font-size:var(--cue-size,1em)}
 .btn{background:none;border:none;color:var(--text);width:34px;height:34px;border-radius:8px;flex-shrink:0;
   display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s ease,color .15s ease}
 #playBtn,.btn:hover{background:var(--red-dim);color:#fff}
-button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px solid var(--red2);outline-offset:2px}
+button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .btn svg{width:20px;height:20px}
 .btn .ico-pause,.btn .ico-mute,.btn .ico-fs-exit{display:none}
 .btn.is-playing .ico-play{display:none}
@@ -196,7 +196,6 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
 #vol{accent-color:var(--red);appearance:none;width:84px;height:24px;background:none;cursor:pointer}
 #vol::-webkit-slider-runnable-track{height:4px;border-radius:8px;background:linear-gradient(to right,var(--red) var(--fill),#ffffff50 var(--fill))}
 #vol::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:white;border:2px solid var(--red)}
-#vol:focus-visible{outline:1px solid var(--red2);outline-offset:2px}
 
 .seek{position:relative;height:16px;display:flex;align-items:center;cursor:pointer;touch-action:none}
 .seek-track{position:relative;width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}

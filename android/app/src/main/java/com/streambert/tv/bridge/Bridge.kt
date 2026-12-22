@@ -15,6 +15,7 @@ import com.streambert.tv.data.SecureStore
 import com.streambert.tv.data.StateStore
 import com.streambert.tv.net.HttpBridge
 import com.streambert.tv.player.PlayerServer
+import com.streambert.tv.update.ApkUpdater
 import com.streambert.tv.ui.GuestCursor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -47,6 +48,9 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
     private val currentMethod = ThreadLocal<String>()
 
     val player = PlayerServer(activity.assets) { event, data -> askShell(event, data) }
+    private val apkUpdater = ApkUpdater(activity) { percent ->
+        postEvent("update.progress", JSONObject().put("stage", "downloading").put("percent", percent))
+    }
 
     private var blockedRequests = 0L
 
@@ -54,7 +58,7 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
         .put("tv", true)
         .put("downloads", false)
         .put("pip", false)
-        .put("updates", false)
+        .put("updates", !BuildConfig.DEBUG)
         .put("discord", false)
         .put("windowChrome", false)
         .put("localFiles", false)
@@ -85,6 +89,21 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
         val id = message.optString("id", "")
         if (method.isEmpty() || id.isEmpty()) return
         val params = message.optJSONObject("params") ?: JSONObject()
+        // Reserve/cancel in message order, even when the network workers are busy.
+        if (method == "update.cancel") {
+            apkUpdater.cancel()
+            ok(id, JSONObject().put("ok", true))
+            return
+        }
+        if (method == "update.install") {
+            val task = apkUpdater.prepare(params.stringOr("url"), params.stringOr("version"), params.stringOr("digest"))
+            if (task == null) {
+                fail(id, "BUSY", "An update is already in progress.")
+                return
+            }
+            workers.execute { ok(id, task()) }
+            return
+        }
         workers.execute { dispatch(method, params, id) }
     }
 
@@ -343,6 +362,7 @@ class Bridge(private val activity: MainActivity, private val webView: WebView) {
     }
 
     fun shutdown() {
+        apkUpdater.cancel()
         player.stop()
         workers.shutdownNow()
     }

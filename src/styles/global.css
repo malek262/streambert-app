@@ -7564,6 +7564,11 @@ html[data-win-titlebar][data-maximized] .main {
     opacity: 1;
 }
 
+html:not(.tv) .player-wrap .player-overlay-btn:focus-visible {
+    outline: 2px solid var(--text2);
+    outline-offset: 2px;
+}
+
 .arabic-servers-overlay { z-index: 10010; }
 .arabic-servers-overlay button:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--text) 82%, transparent);
