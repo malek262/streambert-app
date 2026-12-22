@@ -236,7 +236,7 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
   <video id="v" playsinline autoplay preload="auto">${track}</video>
 
   <div id="loader" class="overlay">
-    <div class="overlay-title">Streambert</div>
+    <div class="overlay-title">MALEK-RSH</div>
     <div class="ring"></div>
     <div class="overlay-text" id="loaderText">${escapeHtmlAttr(labels.loading)}</div>
   </div>
