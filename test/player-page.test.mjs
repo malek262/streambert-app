@@ -325,6 +325,11 @@ test("keeps the loading screen through metadata and play until a frame is availa
   assert.ok(get("buffer").hidden);
 });
 
+test("uses the MALEK-RSH player brand in its loading screen", () => {
+  const { html } = openPlayer();
+  assert.match(html, /class="overlay-title">MALEK-RSH<\/div>/);
+});
+
 test("shows buffering after startup and clears it on playback recovery without restoring the loader", () => {
   const { get, video, advance } = openPlayer();
   video.emit("waiting");

@@ -1398,6 +1398,11 @@ export default function MoviePage({
     onHistory({ ...d, media_type: "movie" });
   }, [d, onHistory]);
 
+  useEffect(() => {
+    if (!playing) return;
+    playerWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [playing]);
+
   // "Watch Now" in the hero opens this page with `autoplay`; the effect that
   // acts on it lives below, next to the restrictions it has to respect.
 

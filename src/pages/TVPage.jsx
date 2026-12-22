@@ -2260,6 +2260,11 @@ export default function TVPage({
     ],
   );
 
+  useEffect(() => {
+    if (!playing || !selectedEp) return;
+    playerWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [playing, selectedEp]);
+
   // "Watch Now" in the hero opens this page with `autoplay`: start the episode
   // the page selected instead of waiting for a second click.
   const autoplayRequested = useRef(!!item.autoplay);
