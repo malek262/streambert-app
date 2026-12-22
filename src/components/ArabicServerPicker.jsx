@@ -27,7 +27,7 @@ export default function ArabicServerPicker({
   const { t } = useTranslation();
   const { servers, serverId: currentId, sourceId, pageUrl } = selection;
   const [pending, setPending] = useState(null);
-  const [failed, setFailed] = useState(null);
+  const [failed, setFailed] = useState({});
   const [probe, setProbe] = useState(null);
   const guest = useRef(null);
   const panel = useRef(null);
@@ -48,11 +48,11 @@ export default function ArabicServerPicker({
     setProbe(null);
     setPending(null);
     if (!result?.ok || !result.playerUrl) {
-      setFailed(server);
-      const refreshed = await onRefresh?.();
-      if (refreshed?.length) setFailed({ ...server, missing: !refreshed.some(item => item.label === server.label) });
+      setFailed(previous => ({ ...previous, [server.id]: "unavailable" }));
+      await onRefresh?.();
       return;
     }
+    setFailed(previous => ({ ...previous, [server.id]: null }));
     onReady(result);
   }
 
@@ -61,7 +61,7 @@ export default function ArabicServerPicker({
     const request = new AbortController();
     controller.current = request;
     setPending(server);
-    setFailed(null);
+    setFailed(previous => ({ ...previous, [server.id]: null }));
     const current = () => !request.signal.aborted && isCurrent();
     try {
       const result = await resolveArabicServerFlow(
@@ -120,12 +120,6 @@ export default function ArabicServerPicker({
           </button>
         </div>
 
-        {failed ? (
-          <div role="alert" className="arabic-picker__sub" style={{ padding: "8px 10px" }}>
-            {failed.missing ? t("sources.embedwave.noSources") : `${failed.label} · ${t("sources.unavailable")}`}
-          </div>
-        ) : null}
-
         <div className="arabic-picker__list">
           {loading && !servers.length ? (
             <div className="arabic-picker__sub" style={{ padding: "8px 10px" }}>
@@ -141,6 +135,8 @@ export default function ArabicServerPicker({
 
           {servers.map((server) => {
             const playing = server.id === currentId;
+            const checking = pending?.id === server.id;
+            const unavailable = failed[server.id] === "unavailable";
             return (
               <button
                 key={server.id}
@@ -149,21 +145,23 @@ export default function ArabicServerPicker({
                   (playing ? " embedwave-picker__item--current" : "")
                 }
                 disabled={playing}
-                aria-busy={pending?.id === server.id}
+                aria-busy={checking}
                 aria-disabled={playing || loading}
+                aria-label={`${server.label}${checking ? `, ${t("sources.embedwave.pending")}` : unavailable ? `, ${t("sources.embedwave.unavailable")}` : playing ? `, ${t("sources.embedwave.playing")}` : ""}`}
                 onClick={() => pick(server)}
               >
                 <div className="arabic-picker__meta">
-                  <span className="arabic-picker__title">
-                    {server.label}
-                    {pending?.id === server.id && <span role="status"> · {t("sources.embedwave.pending")}</span>}
-                    {playing ? (
-                      <span className="embedwave-picker__now">
-                        {t("sources.embedwave.playing")}
-                      </span>
-                    ) : null}
-                  </span>
+                  <span className="arabic-picker__title">{server.label}</span>
                 </div>
+                <span className={
+                  "arabic-picker__status" +
+                  (checking ? " arabic-picker__status--checking" : "") +
+                  (unavailable ? " arabic-picker__status--unavailable" : "") +
+                  (playing ? " arabic-picker__status--playing" : "")
+                } role={checking || unavailable ? "status" : undefined}>
+                  {checking ? t("sources.embedwave.pending") : unavailable ? t("sources.embedwave.unavailable") : ""}
+                </span>
+                {playing ? <span className="embedwave-picker__now">{t("sources.embedwave.playing")}</span> : null}
               </button>
             );
           })}

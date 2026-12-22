@@ -5071,6 +5071,32 @@ kbd {
     color: var(--text);
 }
 
+.arabic-picker__status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: 104px;
+    min-width: 104px;
+    min-height: 18px;
+    margin-inline-start: auto;
+    color: var(--text3);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.arabic-picker__status--checking {
+    color: var(--text2);
+}
+
+.arabic-picker__status--unavailable {
+    color: var(--red);
+}
+
+.arabic-picker__status--playing {
+    display: none;
+}
+
 .arabic-picker__poster {
     width: 40px;
     height: 58px;
@@ -7495,15 +7521,15 @@ html[data-win-titlebar][data-maximized] .main {
 
 .arabic-servers-overlay { z-index: 10010; }
 .arabic-servers-overlay button:focus-visible {
-    outline: 2px solid var(--text);
+    outline: 2px solid color-mix(in srgb, var(--text) 82%, transparent);
     outline-offset: -3px;
 }
 
 /* ── Native EmbedWave: the server that is playing ────────────────────────── */
 .embedwave-picker__item--current,
 .embedwave-picker__item--current:hover {
-    border-color: var(--red);
-    background: var(--red-dim);
+    border-color: color-mix(in srgb, var(--red) 46%, var(--border));
+    background: color-mix(in srgb, var(--red) 9%, var(--surface2));
     color: var(--text);
 }
 
