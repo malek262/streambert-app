@@ -81,6 +81,7 @@ const DiscoverPage = lazy(() => import("./pages/DiscoverPage"));
 const PersonPage = lazy(() => import("./pages/PersonPage"));
 const IPTVPage = lazy(() => import("./pages/IPTVPage"));
 import {
+  autoCheckEnabled,
   checkForUpdatesWithFallback,
   DEFAULT_UPDATE_SOURCE,
 } from "./utils/updates";
@@ -287,16 +288,43 @@ export default function App() {
 
   // ── Startup update check ─────────────────────────────────────────────────
   useEffect(() => {
-    if (!storage.get("autoCheckUpdates")) return;
-    const source =
-      storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE;
-    checkForUpdatesWithFallback(source)
-      .then((r) => {
-        if (r.hasUpdate) setUpdateBanner(r);
-      })
-      .catch(() => {}); // silently ignore network errors on startup
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!apiKeyLoaded) return;
+    const enabled = () => autoCheckEnabled(storage.get(STORAGE_KEYS.AUTO_CHECK_UPDATES));
+    let disposed = false;
+    let checking = false;
+    let lastSuccess = 0;
+    const check = async () => {
+      if (document.hidden || checking || !enabled() || Date.now() - lastSuccess < 3600000) return;
+      checking = true;
+      try {
+        const source = storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE;
+        const result = await checkForUpdatesWithFallback(source);
+        lastSuccess = Date.now();
+        if (!disposed && enabled() && result.hasUpdate) {
+          setUpdateBanner(result);
+          if (capabilities.tv) {
+            window.electron?.showNotification?.({
+              title: "Streambert",
+              body: i18n.t("app.updateBanner.available", { version: result.latest }),
+              silent: true,
+            });
+          }
+        }
+      } catch {
+        // A TV can boot before its network is ready. Retry on reconnect or resume.
+      } finally {
+        checking = false;
+      }
+    };
+    check();
+    window.addEventListener("online", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      disposed = true;
+      window.removeEventListener("online", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [apiKeyLoaded]);
 
   // ── Startup: new-episode notification check ──────────────────────────────
   // Only runs once the API key has been loaded from secure storage (i.e. the
@@ -1705,7 +1733,7 @@ export default function App() {
               left: 0,
               right: 0,
               zIndex: 9999,
-              background: "color-mix(in srgb, var(--red) 92%, transparent)",
+              background: capabilities.tv ? "var(--red)" : "color-mix(in srgb, var(--red) 92%, transparent)",
               backdropFilter: "blur(8px)",
               display: "flex",
               alignItems: "center",

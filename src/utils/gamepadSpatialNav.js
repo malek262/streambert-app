@@ -131,6 +131,22 @@ export function clearGamepadFocus() {
   currentEl = null;
 }
 
+// A mouse-opened dialog needs DOM focus for Tab, without entering controller mode.
+export function focusDialogControl(control, tv) {
+  const focused = getGamepadFocus();
+  const previous = focused || document.activeElement;
+  const spatial = tv || !!focused;
+  if (spatial) setGamepadFocus(control, { scroll: false });
+  else control?.focus({ preventScroll: true });
+  return () => {
+    const restoreSpatial = spatial && !!currentEl;
+    clearGamepadFocus();
+    if (!previous?.isConnected) return;
+    if (restoreSpatial) setGamepadFocus(previous, { scroll: false });
+    else previous.focus?.({ preventScroll: true });
+  };
+}
+
 export function confirmGamepadFocus() {
   const el = getGamepadFocus();
   if (!el) return false;

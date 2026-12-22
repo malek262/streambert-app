@@ -1,15 +1,14 @@
 import { useState, useEffect, useRef } from "react";
 import { StreambertLogo, PlayIcon } from "./Icons";
+import { fetchWithTimeout } from "../utils/fetchWithTimeout.mjs";
 
 const TMDB_BASE = "https://api.themoviedb.org/3";
 
 async function validateToken(token) {
   // Step 1: Can we reach TMDB at all?
   try {
-    const pingRes = await fetch(`${TMDB_BASE}/configuration`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(7000),
-    });
+    const options = { headers: { Authorization: `Bearer ${token}` } };
+    const pingRes = await fetchWithTimeout(`${TMDB_BASE}/configuration`, options, 7000);
 
     // TMDB is reachable — now check the response
     if (pingRes.status === 401) {
@@ -23,10 +22,7 @@ async function validateToken(token) {
     }
 
     // Step 2: Run a real content request to confirm full API access
-    const testRes = await fetch(`${TMDB_BASE}/trending/movie/week`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(7000),
-    });
+    const testRes = await fetchWithTimeout(`${TMDB_BASE}/trending/movie/week`, options, 7000);
     if (!testRes.ok) {
       return { ok: false, reason: "api_error", status: testRes.status };
     }

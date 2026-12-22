@@ -59,5 +59,10 @@ export function useGamepadNav({ enabled, onBack, onOpenSearch }) {
     }
   }, [enabled]);
 
+  useEffect(() => {
+    window.addEventListener("pointerdown", clearGamepadFocus, true);
+    return () => window.removeEventListener("pointerdown", clearGamepadFocus, true);
+  }, []);
+
   return { connected };
 }

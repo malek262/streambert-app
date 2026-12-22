@@ -205,11 +205,16 @@ export function createElectronBridge() {
     setZoomFactor: (factor) => callNativeSafe("display.zoom", { factor: Number(factor) || 1 }),
 
     // ── Updates ─────────────────────────────────────────────────────────────
-    detectUpdateFormat: async () => ({ ok: false, error: "unsupported" }),
-    downloadAndInstallUpdate: unsupported("updates"),
-    cancelUpdate: async () => ({ ok: true }),
-    onUpdateProgress: never(),
-    offUpdateProgress: noop,
+    detectUpdateFormat: async () => boot().capabilities?.updates ? "apk" : null,
+    downloadAndInstallUpdate: async ({ url, format, digest, version }) => {
+      if (!boot().capabilities?.updates || format !== "apk") {
+        return { ok: false, error: "This build requires a manual APK update." };
+      }
+      return callNative("update.install", { url, digest, version }, { timeoutMs: 330000 });
+    },
+    cancelUpdate: () => callNativeSafe("update.cancel"),
+    onUpdateProgress: (callback) => bridge.on("update.progress", callback),
+    offUpdateProgress: (dispose) => dispose?.(),
 
     // ── Scheduled backup ────────────────────────────────────────────────────
     getScheduledBackupSettings: async () => ({ enabled: false }),
@@ -233,7 +238,6 @@ export function createElectronBridge() {
     bridge.onLocal("arabic-progress", (data) => callback(data?.stage, data?.sourceId));
   api.onArabicStreamExpired = (callback) => bridge.onLocal("arabic-stream-expired", callback);
   api.onScheduledBackupRequested = () => () => {};
-  api.onUpdateProgress = () => () => {};
   api.onPipOpened = () => () => {};
   api.onPipClosed = () => () => {};
   api.onWindowMaximize = () => () => {};
