@@ -18,6 +18,8 @@ const { SEEDS, createDomainResolver, isHostFailure } = require("./arabicDomains"
 const { createCache } = require("./arabicCache");
 const { createMemo } = require("./arabicMemo");
 const { createProviderRegistry } = require("./arabicProviders.js");
+const { guardRoute, trusted } = require("./providerPolicy.js");
+const { createMonitor } = require("./providerMonitor.js");
 
 // Pure helpers are CommonJS and live next to this file: everything the main
 // process loads at runtime must stay inside the packaged roots (src/ipc/**),
@@ -88,13 +90,14 @@ function createLayer(options = {}) {
     get: (key) => cache.get(`origin:${key}`)?.value ?? null,
     set: (key, value) => cache.set(`origin:${key}`, value),
   };
-  // The provider directory: built-in file, refreshed from the repo at most once
-  // a day. The resolver reads it through live views, so a refresh takes effect
+  // The provider directory: built-in file, normally refreshed from the repo every
+  // six hours. The resolver reads it through live views, so a refresh takes effect
   // on the next resolve without rebuilding anything.
   const providers =
     options.providers || createProviderRegistry({ request: http.request, now, log });
   let activeDirectory;
   let activeDomains;
+  const observations = new Map();
   function domainsForRevision() {
     if (options.domains) return options.domains;
     const revision = providers.version();
@@ -102,6 +105,8 @@ function createLayer(options = {}) {
     activeDirectory = revision;
     activeDomains = createDomainResolver({
       request: http.request,
+      enforcePolicy: true,
+      observe: (id, state) => observations.set(id, { state, checkedAt: now() }),
       now,
       store: {
         get: id => domainStore.get(`${revision}:${id}`),
@@ -138,34 +143,21 @@ function createLayer(options = {}) {
   // ── Per-run context ────────────────────────────────────────────────────────
 
   function wrapHttp(ctx) {
-    // A provider rotates its host mid-run: any answer that came back from a
-    // request to our own base and ended on another origin moves the base.
-    const adopt = (res, url) => {
-      if (!res || typeof res.url !== "string" || !ctx.base) return res;
-      let requested;
-      let finalOrigin;
-      try {
-        requested = new URL(url).origin;
-        finalOrigin = new URL(res.url).origin;
-      } catch {
-        return res;
-      }
-      if (requested !== ctx.base) return res;
-      if (finalOrigin !== ctx.base && res.status >= 200 && res.status < 400) {
-        ctx.base = finalOrigin;
-        ctx.domains.remember(ctx.sourceId, finalOrigin);
-      }
-      return res;
+    // Only a verified homepage may promote a new origin. Embeds and media
+    // hosts must never take over as the directory's provider base.
+    const scoped = (url, opts) => {
+      if (options.domains || !ctx.base || new URL(url).origin !== ctx.base) return opts;
+      return { ...opts, guard: target => guardRoute(ctx.sourceId, target) };
     };
 
     const getText = async (url, opts) => {
-      const res = adopt(await http.request(url, opts), url);
+      const res = await http.request(url, scoped(url, opts));
       if (res.status < 200 || res.status >= 300) throw httpError(url, res.status);
       return res.body;
     };
 
     return {
-      request: async (url, opts) => adopt(await http.request(url, opts), url),
+      request: (url, opts) => http.request(url, scoped(url, opts)),
       getText,
       getJson: async (url, opts) =>
         JSON.parse(
@@ -174,8 +166,8 @@ function createLayer(options = {}) {
             headers: { Accept: "application/json, text/plain, */*", ...(opts?.headers || {}) },
           }),
         ),
-      postForm: async (url, form, opts) => adopt(await http.postForm(url, form, opts), url),
-      postJson: async (url, payload, opts) => adopt(await http.postJson(url, payload, opts), url),
+      postForm: (url, form, opts) => http.postForm(url, form, scoped(url, opts)),
+      postJson: (url, payload, opts) => http.postJson(url, payload, scoped(url, opts)),
     };
   }
 
@@ -207,14 +199,22 @@ function createLayer(options = {}) {
    * a 404 on one post or a 403 from a bare POST says nothing about the host.
    */
   async function withBase(sourceId, ctx, fn) {
-    const domains = ctx.domains;
-    const origin = await domains.resolveBase(sourceId, { jar: ctx.jar });
+    let domains = ctx.domains;
+    let origin = await domains.resolveBase(sourceId, { jar: ctx.jar });
+    if (!origin && !options.domains && options.refreshOnFailure) {
+      const result = await providers.refresh({ outage: true });
+      if (!providers.isEnabled(sourceId)) throw new Error(`${sourceId} is turned off`);
+      if (result.updated) {
+        ctx.domains = domains = domainsForRevision();
+        origin = await domains.resolveBase(sourceId, { jar: ctx.jar });
+      }
+    }
     if (!origin) throw new Error(`${sourceId}: no reachable domain`);
     ctx.base = origin;
     try {
       return await fn();
     } catch (error) {
-      if (!isHostFailure(error) && error?.code !== "EMPTY_PROVIDER_HOME") throw error;
+      if (!isHostFailure(error) && !["UNAPPROVED_ORIGIN", "EMPTY_PROVIDER_HOME"].includes(error?.code)) throw error;
       domains.markDead(sourceId, ctx.base, error?.message || error);
       const next = await domains.resolveBase(sourceId, { jar: ctx.jar, skip: ctx.base });
       if (!next) throw error;
@@ -2127,7 +2127,11 @@ function createLayer(options = {}) {
    * @param {{jar?: Map, report?: (stage: string) => void}} [context]
    */
   async function resolveArabicSource(args, context = {}) {
+    await providers.ready;
     const sourceId = String(args?.sourceId || "");
+    if (!options.domains && args?.candidate?.url && !trusted(sourceId, args.candidate.url)) {
+      return { ok: false, error: "Unknown provider page" };
+    }
     const resolver = SOURCES[sourceId];
     if (!Object.hasOwn(SOURCES, sourceId)) return { ok: false, error: `Unknown source: ${sourceId}` };
     if (!providers.isEnabled(sourceId)) {
@@ -2261,7 +2265,7 @@ function createLayer(options = {}) {
   /** A context pinned to the origin of the page, which is all a server needs. */
   function pageContext(sourceId, url) {
     const origin = originOf(url);
-    if (!origin) return null;
+    if (!origin || (options.requirePageIssuer && !trusted(sourceId, url))) return null;
     const ctx = createContext({}, sourceId);
     ctx.base = origin;
     return ctx;
@@ -2397,7 +2401,10 @@ function createLayer(options = {}) {
     const sourceId = String(args?.sourceId || "");
     const url = String(args?.url || "");
     if (!url) return { ok: false, error: "Missing url" };
-    const ctx = createContext({}, sourceId);
+    await providers.ready;
+    if (!providers.isEnabled(sourceId)) return { ok: false, error: "Provider disabled" };
+    const ctx = pageContext(sourceId, url);
+    if (!ctx) return { ok: false, error: "Unknown provider page" };
     const get = (target, opts) => ctx.http.getText(target, { jar: ctx.jar, ...opts });
 
     try {
@@ -2548,6 +2555,7 @@ function createLayer(options = {}) {
   return {
     SOURCE_IDS,
     providers,
+    observations,
     resolveArabicSource,
     listArabicEpisodes,
     listArabicServers,
@@ -2636,6 +2644,7 @@ function register() {
   const issuer = Object.freeze({});
   const pageKey = args => `${args.sourceId}|${args.url}`;
   const layer = createLayer({
+    refreshOnFailure: true,
     cache: createCache({ dir, namespace: "arabic-index" }),
     domainStore: {
       get: key => origins.get(key)?.value ?? null,
@@ -2729,10 +2738,16 @@ function register() {
     return layer.verifyStream({ kind, url }, layer.createContext({}, "faselhd"));
   });
 
-  ipcMain.handle("get-arabic-providers", async () => layer.providers.status());
+  const withHealth = status => ({ ...status, observations: Object.fromEntries(layer.observations) });
+  const readMonitor = createMonitor(defaultHttp.request);
+  ipcMain.handle("get-provider-monitor", (_event, args) => readMonitor(args?.force === true));
+  ipcMain.handle("get-arabic-providers", async () => {
+    await layer.providers.ready;
+    return withHealth(layer.providers.status());
+  });
 
   ipcMain.handle("refresh-arabic-providers", async (_event, args) =>
-    layer.providers.refresh({ force: args?.force === true }),
+    withHealth(await layer.providers.refresh({ force: args?.force === true })),
   );
 }
 

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { applyArabicProviderDirectory } from "../utils/playerSources.mjs";
+import ProviderHealth from "../components/ProviderHealth";
 import { useTranslation, Trans } from "react-i18next";
 import { capabilities } from "../platform/capabilities.js";
 import { UI_LANGUAGES, resolveLanguage } from "../i18n";
@@ -4961,11 +4962,12 @@ function DiagnosticsPanel() {
 /**
  * The provider directory: which hosts every source is reached at, and where
  * that list came from. It ships inside the app and is refreshed from the
- * repository at most once a day, so a provider that changed its domain does
- * not need an app update.
+ * repository every six hours. Health observations never alter its policy.
  */
 function ProvidersPanel() {
+  const { t } = useTranslation();
   const [status, setStatus] = useState(null);
+  const [monitor, setMonitor] = useState(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
 
@@ -4973,6 +4975,7 @@ function ProvidersPanel() {
     try {
       const next = await window.electron?.getArabicProviders?.();
       if (next) setStatus(next);
+      setMonitor(await window.electron?.getProviderMonitor?.());
     } catch {
       // the panel is informational: a missing bridge must not break Settings
     }
@@ -4986,18 +4989,18 @@ function ProvidersPanel() {
     setBusy(true);
     setNote(null);
     try {
-      const res = await window.electron?.refreshArabicProviders?.({ force: true });
+      const [res, report] = await Promise.all([
+        window.electron?.refreshArabicProviders?.({ force: true }),
+        window.electron?.getProviderMonitor?.({ force: true }),
+      ]);
+      setMonitor(report);
       if (res) {
         setStatus(res);
         applyArabicProviderDirectory(res);
       }
-      if (res?.error) setNote(res.error);
-      else if (res?.updated) setNote("Updated.");
-      else if (res?.notModified) setNote("Already up to date.");
-      else if (res?.older) setNote("The repository carries an older list than this app.");
-      else setNote("Checked.");
-    } catch (error) {
-      setNote(String(error?.message || error));
+      setNote(t(`health.${!res?.ok || res.older ? "kept" : res.updated ? "updated" : "current"}`));
+    } catch {
+      setNote(t("health.kept"));
     } finally {
       setBusy(false);
     }
@@ -5005,13 +5008,9 @@ function ProvidersPanel() {
 
   if (!status) return null;
 
-  const checked = status.lastCheckedAt
-    ? new Date(status.lastCheckedAt).toLocaleString()
-    : "never";
-
   return (
     <div style={{ marginTop: 24 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 8 }}>
         <div
           style={{
             fontSize: 12,
@@ -5020,7 +5019,7 @@ function ProvidersPanel() {
             color: "var(--text3)",
           }}
         >
-          Sources
+          {t("health.title")}
         </div>
         <button
           type="button"
@@ -5037,47 +5036,13 @@ function ProvidersPanel() {
             opacity: busy ? 0.6 : 1,
           }}
         >
-          {busy ? "Checking…" : "Update now"}
+          {t(busy ? "health.checking" : "health.check")}
         </button>
         {note ? (
-          <span style={{ fontSize: 11, color: "var(--text3)" }}>{note}</span>
+          <span role="status" style={{ fontSize: 12, color: "var(--text2)" }}>{note}</span>
         ) : null}
       </div>
-      <div style={{ fontSize: 12, color: "var(--text3)", lineHeight: 1.6 }}>
-        List {status.version} · {status.source === "remote" ? "downloaded" : "built in"} · last
-        checked {checked}
-      </div>
-      <div
-        style={{
-          marginTop: 8,
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-          gap: 6,
-        }}
-      >
-        {(status.providers || []).map((provider) => (
-          <div
-            key={provider.id}
-            style={{
-              padding: "6px 10px",
-              borderRadius: 8,
-              background: "var(--surface2)",
-              border: "1px solid var(--border)",
-              fontSize: 11,
-              color: provider.enabled ? "var(--text2)" : "var(--text3)",
-            }}
-          >
-            <div style={{ fontWeight: 600 }}>
-              {provider.name}
-              {provider.enabled ? "" : " — off"}
-            </div>
-            <div style={{ wordBreak: "break-all", opacity: 0.8 }}>
-              {provider.seeds[0]}
-              {provider.seeds.length > 1 ? ` +${provider.seeds.length - 1}` : ""}
-            </div>
-          </div>
-        ))}
-      </div>
+      <ProviderHealth status={status} monitor={monitor} />
     </div>
   );
 }

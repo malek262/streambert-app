@@ -103,6 +103,7 @@ export function createElectronBridge() {
     verifyFaselMedia: invoke("verify-fasel-media"),
     resolveArabicServer: invoke("resolve-arabic-server"),
     getArabicProviders: invoke("get-arabic-providers"),
+    getProviderMonitor: invoke("get-provider-monitor"),
     refreshArabicProviders: invoke("refresh-arabic-providers"),
     setArabicPlayerVideo: invoke("set-arabic-player-video"),
     closeArabicPlayer: invoke("close-arabic-player"),

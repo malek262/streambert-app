@@ -119,7 +119,7 @@ export default function App() {
     };
     const check = () => window.electron?.refreshArabicProviders?.().then(apply).catch(() => {});
     window.electron?.getArabicProviders?.().then(apply).catch(() => {}).finally(() => { if (alive) check(); });
-    // The registry enforces the daily interval, also across app restarts.
+    // The registry enforces the six-hour interval across app restarts.
     const timer = setInterval(check, 3600000);
     return () => {
       alive = false;

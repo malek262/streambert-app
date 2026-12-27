@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld("electron", {
     ipcRenderer.invoke("resolve-arabic-server", args),
   // the provider directory (seeds / domains), and a forced refresh of it
   getArabicProviders: () => ipcRenderer.invoke("get-arabic-providers"),
+  getProviderMonitor: (args) => ipcRenderer.invoke("get-provider-monitor", args),
   refreshArabicProviders: (args) => ipcRenderer.invoke("refresh-arabic-providers", args),
   setArabicPlayerVideo: (args) =>
     ipcRenderer.invoke("set-arabic-player-video", args),

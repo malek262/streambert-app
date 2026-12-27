@@ -7,8 +7,8 @@
 // The mechanism:
 //   1. every provider keeps a short list of *stable seeds* — hosts that only
 //      redirect — never the versioned host as the fixed base;
-//   2. a seed is fetched with redirects followed and the origin of the final
-//      response becomes the base for the rest of the run;
+//   2. seed redirects stay within preapproved routes. Only a trusted catalogue
+//      origin with a matching homepage can become the base;
 //   3. the last-known-good origin is persisted with a short TTL and
 //      health-checked before it is trusted; when it fails the seeds are
 //      re-probed;
@@ -22,6 +22,7 @@
 "use strict";
 
 const { BUILT_IN } = require("./arabicProviders.js");
+const { trusted, probeProvider } = require("./providerPolicy.js");
 
 /**
  * The seeds that ship with the app. The live list comes from the provider
@@ -73,6 +74,8 @@ function createDomainResolver({
   store = null,
   seeds = SEEDS,
   landings = LANDINGS,
+  enforcePolicy = seeds === SEEDS,
+  observe = () => {},
   log = () => {},
 } = {}) {
   const live = new Map(); // sourceId -> { origin, at }
@@ -98,7 +101,7 @@ function createDomainResolver({
   }
 
   function remember(sourceId, origin) {
-    if (!origin) return;
+    if (!origin || (enforcePolicy && !trusted(sourceId, origin))) return;
     dead.delete(`${sourceId}|${origin}`);
     live.set(sourceId, { origin, at: now() });
     try {
@@ -117,14 +120,25 @@ function createDomainResolver({
     } catch {
       persisted = null;
     }
-    if (!persisted) return null;
+    if (!persisted || (enforcePolicy && !trusted(sourceId, persisted))) return null;
     // A persisted origin has never been health-checked in this process.
     const entry = { origin: persisted, at: 0 };
     live.set(sourceId, entry);
     return entry;
   }
 
-  async function probe(origin, jar) {
+  async function probe(sourceId, origin, jar) {
+    if (enforcePolicy) {
+      try {
+        const res = await probeProvider(request, sourceId, origin, jar);
+        observe(sourceId, res.verdict);
+        if (res.verdict !== "matched") return { status: res.status >= 400 ? res.status : 0 };
+        return res;
+      } catch (error) {
+        observe(sourceId, error.code === "UNAPPROVED_ORIGIN" ? "untrusted" : "offline");
+        throw error;
+      }
+    }
     return request(`${origin}/`, {
       jar,
       discardBody: true,
@@ -149,7 +163,8 @@ function createDomainResolver({
   async function discoverFrom(sourceId, landing, jar, skip) {
     let body = "";
     try {
-      const res = await request(landing.url, { jar, timeoutMs: 15000, maxRedirects: 6 });
+      const res = await request(landing.url, { jar, timeoutMs: 15000, maxRedirects: 6,
+        followRedirects: !enforcePolicy });
       if (res.status < 200 || res.status >= 400) return null;
       body =
         typeof res.body === "string" ? res.body : Buffer.from(res.body || "").toString("utf8");
@@ -168,12 +183,13 @@ function createDomainResolver({
         continue;
       }
       if (origin !== skip && !found.includes(origin)) found.push(origin);
+      if (found.length === 4) break;
     }
     found.sort((a, b) => Number(landing.prefer?.test(b)) - Number(landing.prefer?.test(a)));
     for (const origin of found) {
       if (isDead(sourceId, origin)) continue;
       try {
-        const res = await probe(origin, jar);
+        const res = await probe(sourceId, origin, jar);
         if (res.status >= 200 && res.status < 400) {
           let final = origin;
           try {
@@ -199,7 +215,7 @@ function createDomainResolver({
    */
   async function resolveBase(sourceId, { jar = null, skip = null } = {}) {
     const known = stored(sourceId);
-    if (known && known.origin !== skip && now() - known.at < LIVE_TTL && !isDead(sourceId, known.origin)) {
+    if (known?.at && known.origin !== skip && now() - known.at < LIVE_TTL && !isDead(sourceId, known.origin)) {
       return known.origin;
     }
 
@@ -213,7 +229,7 @@ function createDomainResolver({
       if (!candidate || candidate === skip) continue;
       if (isDead(sourceId, candidate)) continue;
       try {
-        const res = await probe(candidate, jar);
+        const res = await probe(sourceId, candidate, jar);
         if (res.status >= 200 && res.status < 400) {
           let origin = candidate;
           try {

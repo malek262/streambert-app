@@ -1208,6 +1208,14 @@
       "downloadedClickView": ""
     }
   },
+  "health": {
+    "title": "Quellen", "check": "Jetzt aktualisieren", "checking": "Prüfung…",
+    "kept": "Aktualisierung nicht verfügbar. Die aktuelle Liste bleibt erhalten.", "updated": "Liste aktualisiert.", "current": "Liste ist aktuell.",
+    "remote": "Geprüfte Liste", "bundled": "Integrierte Liste", "published": "Veröffentlicht: {{date}}", "checked": "Liste geprüft: {{date}}",
+    "complete": "Beobachtung beendet. Letzte Ergebnisse:", "stale": "Bericht veraltet.", "observing": "Siebentägige Beobachtung.", "unknown": "Kein GitHub-Bericht verfügbar.",
+    "observed": "GitHub-Prüfung: {{date}}", "local": "Dieses Gerät: {{date}}", "scope": "Die Prüfung betrifft die Startseite. Die Wiedergabe hängt vom Titel und Server ab.",
+    "off": "Aus", "matched": "Seite erkannt", "untrusted": "Adresse prüfen", "changed": "Seite geändert", "placeholder": "Platzhalterseite", "restricted": "Zugriff eingeschränkt", "offline": "Nicht erreichbar", "inconclusive": "Unklar", "deferred": "Aufgeschoben", "unchecked": "Nicht geprüft", "reachable": "Erreichbar"
+  },
   "sources": {
     "groups": {
       "arabic": "",

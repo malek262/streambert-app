@@ -227,6 +227,7 @@ async function request(urlStr, options = {}) {
   let body = initialBody;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    options.guard?.(url);
     await assertPublicUrl(url);
     const headers = safeHeaders({
       "User-Agent": USER_AGENT,

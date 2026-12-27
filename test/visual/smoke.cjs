@@ -251,6 +251,15 @@ async function verifyControls() {
       throw new Error('Title selection interrupted fullscreen');
     await document.exitFullscreen();
   })()`, true);
+  await win.loadFile(path.resolve("dist/visual/index.html"), { search: "view=health" });
+  await run(`(async () => {
+    await document.fonts.ready;
+    const section = document.querySelector('.source-health');
+    if (!section.querySelector('[data-state="placeholder"]') || section.textContent.includes('health.'))
+      throw new Error('Missing or untranslated health information');
+    section.style.width = '282px';
+    if (section.scrollWidth > 283) throw new Error('Source health overflows the narrow layout');
+  })()`);
 }
 
 app

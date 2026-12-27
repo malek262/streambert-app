@@ -43,6 +43,9 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: Verify signed source directory before packaging
+        run: node -e 'require("./src/ipc/providerSignature").verifyDirectory(require("./src/ipc/arabicProviders.json"), Date.now()).then(ok => { if (!ok) process.exitCode = 1; })'
+
       - name: Install Linux packaging tools
         run: |
           sudo apt-get update
@@ -95,20 +98,20 @@ jobs:
               *.pacman) cp "$f" "release/streambert-${VERSION}-1-x86_64.pacman" ;;
             esac
           done
-          if [ "$(ls release | wc -l)" -lt 2 ]; then
-            echo "no Linux package was produced" >&2
+          if [ "$(ls release | wc -l)" -ne 5 ]; then
+            echo "Expected four Linux packages and one APK" >&2
             exit 1
           fi
           ls -la release
 
       - name: Verify the APK signature
         run: |
-          SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1)
-          if [ -z "$SIGNER" ]; then
-            echo "apksigner not found, skipping the signature check" >&2
-            exit 0
-          fi
-          "$SIGNER" verify --print-certs "release/streambert-${VERSION}-android.apk" | head -4
+          set -euo pipefail
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$SIGNER"
+          "$SIGNER" verify --verbose --print-certs "release/streambert-${VERSION}-android.apk" > "$RUNNER_TEMP/signer.txt"
+          grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/signer.txt"
+          (cd release && sha256sum * > SHA256SUMS)
 
       - name: Publish the release
         env:

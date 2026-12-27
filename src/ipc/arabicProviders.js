@@ -1,8 +1,9 @@
 "use strict";
 
 const bundled = require("./arabicProviders.json");
+const { validateScope, verifyDirectory } = require("./providerSignature");
 const REMOTE_URL = "https://raw.githubusercontent.com/malek262/streambert-app/main/src/ipc/arabicProviders.json";
-const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_BYTES = 64 * 1024;
 
 function revision(value) {
@@ -53,32 +54,42 @@ const BUILT_IN = normalizeProviders(bundled);
 if (!BUILT_IN) throw new Error("Invalid bundled provider directory");
 const validator = value => typeof value === "string" && /^(?:W\/)?"[!#-~]{1,200}"$/.test(value) ? value : null;
 
-function createProviderRegistry({ store, request, now = Date.now, builtIn = bundled, log = () => {} } = {}) {
+function createProviderRegistry({ store, request, now = Date.now, builtIn = bundled, log = () => {},
+  authenticate = async (raw, time) => validateScope(raw) && await verifyDirectory(raw, time),
+} = {}) {
   const base = normalizeProviders(builtIn);
   const keys = Object.keys(base.providers);
   const compatible = file => file && keys.length === Object.keys(file.providers).length &&
     keys.every(id => file.providers[id]);
   let current = base;
+  let raw = builtIn;
+  let updatedAt = Date.parse(builtIn.updatedAt) || 0;
   let etag = null;
   let lastCheckedAt = 0;
   let lastError = null;
   let inflight = null;
-  try {
+  const ready = (async () => {
+    try {
     // The validator and its exact payload share one atomic cache entry.
     const saved = JSON.parse(store?.get("directory") || "null");
     const file = normalizeProviders(saved?.file);
-    if (compatible(file) && compareVersions(file.version, base.version) >= 0) {
-      if (compareVersions(file.version, base.version) > 0) current = file;
+    if (compatible(file) && compareVersions(file.version, base.version) >= 0 && await authenticate(saved.file, now())) {
+      if (compareVersions(file.version, base.version) > 0) {
+        current = file;
+        raw = saved.file;
+        updatedAt = Date.parse(raw.updatedAt) || 0;
+      }
       if (JSON.stringify(current) === JSON.stringify(file)) {
         etag = validator(saved.etag);
         lastCheckedAt = Number(saved.checkedAt) || 0;
       }
     }
-  } catch { /* A corrupt profile starts with the packaged directory. */ }
+    } catch { /* A corrupt profile starts with the packaged directory. */ }
+  })();
 
   const status = () => ({
     version: current.version, source: current === base ? "built-in" : "remote",
-    lastCheckedAt, lastError,
+    lastCheckedAt, updatedAt, lastError,
     providers: Object.values(current.providers).map(({ id, name, home, enabled, seeds }) =>
       ({ id, name, home, enabled, seeds: [...seeds] })),
   });
@@ -92,8 +103,10 @@ function createProviderRegistry({ store, request, now = Date.now, builtIn = bund
       let updated = false;
       let older = false;
       if (res.status === 200) {
-        const file = normalizeProviders(JSON.parse(res.body));
+        const payload = JSON.parse(res.body);
+        const file = normalizeProviders(payload);
         if (!compatible(file)) throw new Error("Invalid provider directory");
+        if (!await authenticate(payload, now())) throw new Error("Untrusted or expired provider directory");
         const delta = compareVersions(file.version, current.version);
         older = delta < 0;
         if (delta === 0 && JSON.stringify(current) !== JSON.stringify(file)) {
@@ -101,14 +114,17 @@ function createProviderRegistry({ store, request, now = Date.now, builtIn = bund
         }
         if (delta > 0) {
           current = file;
+          raw = payload;
+          updatedAt = Date.parse(raw.updatedAt) || now();
           updated = true;
         }
         if (!older) etag = validator(res.headers?.etag);
       } else if (res.status !== 304 || !etag) throw new Error(`HTTP ${res.status}`);
+      else if (!await authenticate(raw, now())) throw new Error("Expired provider directory");
       lastError = null;
       lastCheckedAt = now();
       try {
-        store?.set("directory", JSON.stringify({ file: current, etag, checkedAt: lastCheckedAt }));
+        store?.set("directory", JSON.stringify({ file: raw, etag, checkedAt: lastCheckedAt }));
       } catch { log("providers: directory cache unavailable"); }
       return { ...status(), ok: true, checked: true, updated, older, notModified: !updated && !older };
     } catch (error) {
@@ -118,10 +134,11 @@ function createProviderRegistry({ store, request, now = Date.now, builtIn = bund
     }
   }
 
-  function refresh({ force = false } = {}) {
+  async function refresh({ force = false, outage = false } = {}) {
+    await ready;
     if (inflight) return inflight;
     const age = now() - lastCheckedAt;
-    if (!force && lastCheckedAt && age >= 0 && age < (lastError ? 3600000 : CHECK_INTERVAL_MS)) {
+    if (!force && lastCheckedAt && age >= 0 && age < (lastError || outage ? 3600000 : CHECK_INTERVAL_MS)) {
       return Promise.resolve({ ...status(), ok: !lastError, checked: false, updated: false });
     }
     inflight = check().finally(() => { inflight = null; });
@@ -129,7 +146,7 @@ function createProviderRegistry({ store, request, now = Date.now, builtIn = bund
   }
 
   return {
-    status, refresh,
+    status, refresh, ready,
     seedsFor: id => [...(current.providers[id]?.seeds || [])],
     landingsFor: id => current.providers[id]?.landings || [],
     isEnabled: id => current.providers[id]?.enabled !== false,
