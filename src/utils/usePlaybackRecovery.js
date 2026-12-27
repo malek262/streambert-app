@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import i18n from "../i18n";
 import { normalizeServers, resolveArabicServerFlow, resolveWebviewStream } from "./arabicSourceFlow";
-import { createPlaybackRecovery } from "./playbackRecovery.mjs";
+import { createPlaybackRecovery, readRefreshSignal } from "./playbackRecovery.mjs";
+import { isLocalPlaybackUrl } from "./embedwaveSelection.mjs";
 import { sourceResolver } from "./playerSources.mjs";
 import { storage } from "./storage";
 
@@ -28,7 +29,6 @@ export function usePlaybackRecovery({
   const [selection, setSelection] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const selectionRef = useRef(null);
-  const refreshSelectedServerRef = useRef(null);
   selectionRef.current = selection;
 
   useEffect(() => {
@@ -52,34 +52,6 @@ export function usePlaybackRecovery({
     recovery.current = createPlaybackRecovery();
     restart();
   }, [restart]);
-
-  // Only the active local Arabic player can request a new stream. EmbedWave
-  // handles retries in its own player and keeps its explicit provider choice.
-  useEffect(() => {
-    if (!playing || sourceResolver(playerSource) !== "arabic") return;
-    return window.electron?.onArabicStreamExpired?.((event) => {
-      const action = recovery.current.expired(
-        resolvedPlayerUrlRef.current,
-        event?.token,
-      );
-      if (action === "refresh") {
-        Promise.resolve(refreshSelectedServerRef.current?.())
-          .then(ok => { if (!ok) restart(); })
-          .catch(restart);
-      }
-      if (action === "exhausted") {
-        resetPlayerState();
-        setResolveError(i18n.t("sources.streamRejected"));
-      }
-    });
-  }, [
-    playing,
-    playerSource,
-    resolvedPlayerUrlRef,
-    restart,
-    resetPlayerState,
-    setResolveError,
-  ]);
 
   const loadPage = useCallback(
     (url) => {
@@ -109,8 +81,8 @@ export function usePlaybackRecovery({
    * A server the viewer picked: the current recovery budget belongs to the
    * previous choice, and a full restart would resolve the title again.
    */
-  const switchPlayer = useCallback((res) => {
-    recovery.current = createPlaybackRecovery();
+  const switchPlayer = useCallback((res, { automatic = false } = {}) => {
+    if (!automatic) recovery.current = createPlaybackRecovery();
     pendingPage.current = null;
     setPickerOpen(false);
     setSelection(res);
@@ -143,23 +115,55 @@ export function usePlaybackRecovery({
     }
   }, [setSelection]);
 
-  const refreshSelectedServer = useCallback(async () => {
-    const selected = selectionRef.current;
-    if (!selected?.sourceId || !selected.pageUrl || selected.serverId == null) return false;
-    const current = () => playing && selectionRef.current === selected;
-    const result = await resolveArabicServerFlow(
-      { sourceId: selected.sourceId, url: selected.pageUrl, serverId: selected.serverId },
-      { startTime: storage.get("dlTime_" + progressKey) || 0, isCurrent: current },
-    );
-    if (!current() || !result.ok) return false;
-    if (result.kind === "webview") {
-      setSelection(result);
-      recovery.current = createPlaybackRecovery();
-      loadPage(result.url);
-    } else switchPlayer(result);
-    return true;
-  }, [playing, progressKey, loadPage, setSelection, switchPlayer]);
-  refreshSelectedServerRef.current = refreshSelectedServer;
+  // Prefer renewing the selected internal server. An expired page, a changed
+  // server list, or a provider without a list needs a full resolve instead.
+  useEffect(() => {
+    if (!playing || sourceResolver(playerSource) !== "arabic" || !isLocalPlaybackUrl(resolvedPlayerUrl)) return;
+    const guest = webviewRef.current;
+    const budget = recovery.current;
+    const token = new URL(resolvedPlayerUrl).searchParams.get("t");
+    let active = true;
+    const current = () => active && recovery.current === budget && resolvedPlayerUrlRef.current === resolvedPlayerUrl;
+    const refresh = async (eventToken, signal) => {
+      if (!current()) return;
+      const action = budget.expired(resolvedPlayerUrl, eventToken, signal?.reason);
+      if (action === "ignore") return;
+      if (signal?.position > 0) storage.set("dlTime_" + progressKey, signal.position);
+      setPickerOpen(false);
+      if (action === "exhausted") {
+        resetPlayerState();
+        setResolveError(i18n.t("sources.streamRejected"));
+        return;
+      }
+      const selected = selectionRef.current;
+      if (!selected?.sourceId || !selected.pageUrl || selected.serverId == null) return restart();
+      setWebviewLoading(true);
+      const result = await resolveArabicServerFlow(
+        { sourceId: selected.sourceId, url: selected.pageUrl, serverId: selected.serverId },
+        { startTime: storage.get("dlTime_" + progressKey) || 0, isCurrent: current },
+      ).catch(() => null);
+      if (!current()) return;
+      if (!result?.ok) return restart();
+      if (result.kind === "webview") {
+        setSelection(result);
+        openWebview(result);
+      } else switchPlayer(result, { automatic: true });
+    };
+    const onMessage = (event) => {
+      let url;
+      try { url = guest.getURL(); } catch { return; }
+      const signal = readRefreshSignal(event.message, url, resolvedPlayerUrl);
+      if (signal) refresh(token, signal);
+    };
+    guest?.addEventListener("console-message", onMessage);
+    const off = window.electron?.onArabicStreamExpired?.(event => refresh(event?.token));
+    return () => {
+      active = false;
+      guest?.removeEventListener("console-message", onMessage);
+      off?.();
+    };
+  }, [playing, playerSource, progressKey, resolvedPlayerUrl, webviewRef, resolvedPlayerUrlRef,
+    restart, resetPlayerState, setResolveError, setWebviewLoading, openWebview, switchPlayer]);
 
   useEffect(() => {
     if (!playing || !resolvedPlayerUrl || pendingPage.current !== resolvedPlayerUrl)
@@ -167,7 +171,10 @@ export function usePlaybackRecovery({
     const guest = webviewRef.current;
     const controller = new AbortController();
     const { signal } = controller;
-    const timer = setTimeout(async () => {
+    let started = false;
+    const extract = async () => {
+      if (started || signal.aborted || pendingPage.current !== resolvedPlayerUrl) return;
+      started = true;
       const res = await resolveWebviewStream(guest, {
         startTime: storage.get("dlTime_" + progressKey) || 0,
         signal,
@@ -200,8 +207,16 @@ export function usePlaybackRecovery({
             : "tv.errors.webviewNoStream",
         ),
       );
-    }, 1500);
+    };
+    // Start as soon as the guest is ready, retaining a fallback for a cached
+    // page that finished navigating before the listener was attached.
+    const ready = () => {
+      try { if (guest.getURL() === resolvedPlayerUrl) extract(); } catch { /* navigating */ }
+    };
+    guest?.addEventListener("dom-ready", ready);
+    const timer = setTimeout(extract, 1500);
     return () => {
+      guest?.removeEventListener("dom-ready", ready);
       controller.abort();
       clearTimeout(timer);
     };

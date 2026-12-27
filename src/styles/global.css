@@ -6049,27 +6049,31 @@ html[data-win-titlebar][data-maximized] .main {
     font-weight: 700;
 }
 
-.detail-rating svg {
+.detail-rating :is(svg, img) {
     align-self: center;
 }
 
 .detail-rating__value {
     font-size: 22px;
+    line-height: 1;
     letter-spacing: -.04em;
     margin-inline-start: 8px;
     font-variant-numeric: tabular-nums;
 }
 
-.detail-rating__max {
-    font-size: 12px;
-    margin: 5px 0 0 2px;
-    font-weight: 500;
-    color: var(--text3);
+.detail-rating__scale {
+    display: inline-grid;
+    justify-items: start;
+    margin-inline-start: 4px;
+    gap: 2px;
+    line-height: 1;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text2);
 }
 
 .detail-rating__votes {
-    margin-inline-start: 10px;
-    font-size: 12px;
     font-weight: 500;
     color: var(--text3);
 }
@@ -6079,43 +6083,13 @@ html[data-win-titlebar][data-maximized] .main {
         gap: var(--space-2);
     }
 
-    .detail-page .detail-rating {
-        display: grid;
-        grid-template-columns: auto auto auto;
-        grid-template-rows: auto auto;
-        column-gap: 3px;
-        row-gap: 1px;
-        align-items: center;
-    }
-
-    .detail-page .detail-rating svg {
-        grid-column: 1;
-        grid-row: 1 / span 2;
-        margin-inline-end: 4px;
-    }
-
     .detail-page .detail-rating__value {
-        grid-column: 2;
-        grid-row: 1;
-        margin: 0;
+        margin-inline-start: 6px;
         font-size: 20px;
     }
 
-    .detail-page .detail-rating__max {
-        grid-column: 3;
-        grid-row: 1;
-        align-self: start;
-        margin: 1px 0 0;
+    .detail-page .detail-rating__scale {
         font-size: 10px;
-    }
-
-    .detail-page .detail-rating__votes {
-        grid-column: 2 / span 2;
-        grid-row: 2;
-        justify-self: end;
-        margin: 0;
-        font-size: 10px;
-        line-height: 1;
     }
 }
 
@@ -6729,38 +6703,6 @@ html[data-win-titlebar][data-maximized] .main {
     font-size: 13px;
     pointer-events: none;
     animation: ctxFadeIn 0.15s ease both;
-}
-
-.player-skip {
-    position: absolute;
-    left: 50%;
-    bottom: 84px;
-    transform: translateX(-50%);
-    z-index: 40;
-    display: flex;
-    gap: 8px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--dur-micro);
-}
-
-.player-skip--visible {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.player-skip button {
-    background: rgba(0, 0, 0, 0.7);
-    color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: var(--radius-md);
-    padding: 6px 10px;
-    font-size: 12px;
-    cursor: pointer;
-}
-
-.player-skip button:hover {
-    background: rgba(0, 0, 0, 0.9);
 }
 
 /* ── Library toolbar actions ─────────────────────────────────────────────── */

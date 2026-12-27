@@ -4,8 +4,7 @@
 // not resume on the default source or any embed provider.
 //
 // This hook seeks the provider's own <video> through the main process (which
-// can reach nested cross-origin frames), once per key, and exposes the same
-// seek for the ±90 s skip controls.
+// can reach nested cross-origin frames), once per key.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storage } from "./storage";

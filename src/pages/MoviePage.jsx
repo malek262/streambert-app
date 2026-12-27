@@ -108,6 +108,7 @@ import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 import ArabicSourceLoader from "../components/ArabicSourceLoader";
 import ArabicSourcePicker from "../components/ArabicSourcePicker";
+import PlayerDialogs from "../components/PlayerDialogs";
 import EmbedwaveSourcePicker from "../components/EmbedwaveSourcePicker";
 import EmbedwaveLoader from "../components/EmbedwaveLoader";
 import PlayerServerStatus from "../components/PlayerServerStatus";
@@ -418,10 +419,7 @@ export default function MoviePage({
   // Read threshold from settings (default 20s), stable across renders
   const [watchedThreshold] = useState(() => storage.get("watchedThreshold") ?? 20);
 
-  // Resume where the user stopped, and skip ±90 s, on every embed provider.
-  // The app's own overlay (resume toast, ±90 s) follows the pointer: it appears
-  // on mouse movement and hides again after a short idle, so it never sits on
-  // top of the provider's controls.
+  // Resume feedback and subtitle placement follow the pointer.
   const [controlsVisible, setControlsVisible] = useState(false);
   const controlsTimerRef = useRef(null);
   const showControls = useCallback(() => {
@@ -436,8 +434,7 @@ export default function MoviePage({
     [],
   );
 
-  // Skip controls and the keyboard shortcuts every player answers to, in every
-  // source: the guest handles them itself while it has the focus.
+  // Keyboard playback while focus is inside an embedded player.
   useEffect(() => {
     const wv = webviewRef.current;
     if (!wv || !playing) return undefined;
@@ -459,7 +456,7 @@ export default function MoviePage({
     };
   }, [playing, playerSource]);
 
-  const { seek: seekPlayer, toast: playerToast } = usePlayerSeek({
+  const { toast: playerToast } = usePlayerSeek({
     playing,
     progressKey,
     isAsync: sourceIsAsync(playerSource),
@@ -642,6 +639,7 @@ export default function MoviePage({
     setWebviewLoading,
     setUnhealthyHost,
     setResolveError,
+    resolveError,
     streamHeadersRef,
     setM3u8Url,
   });
@@ -1094,14 +1092,15 @@ export default function MoviePage({
       window.removeEventListener("streambert:gamepad-settings-changed", handler);
   }, []);
 
+  const dialogOpen = !!sourcePicker || arabicPickerOpen || embedwavePickerOpen;
   useEffect(() => {
-    setPlayerGamepadActive(gamepadEnabled && playing && !arabicPickerOpen);
+    setPlayerGamepadActive(gamepadEnabled && playing && !dialogOpen);
     return () => setPlayerGamepadActive(false);
-  }, [playing, gamepadEnabled, arabicPickerOpen]);
+  }, [playing, gamepadEnabled, dialogOpen]);
 
   useEffect(() => {
     const wv = webviewRef.current;
-    if (!wv || !playing || !gamepadEnabled || arabicPickerOpen) return;
+    if (!wv || !playing || !gamepadEnabled || dialogOpen) return;
 
     const inject = () => {
       wv.executeJavaScript(GAMEPAD_PLAYER_SCRIPT).catch(() => {});
@@ -1130,7 +1129,7 @@ export default function MoviePage({
       } catch {}
     };
     // playerSource: the webview is remounted when the UA mode changes
-  }, [playing, gamepadEnabled, playerSource, arabicPickerOpen]);
+  }, [playing, gamepadEnabled, playerSource, dialogOpen]);
 
   // Attach webview load events so we know when the new source has painted
   useEffect(() => {
@@ -1825,28 +1824,8 @@ export default function MoviePage({
             {playerToast && controlsVisible && (
               <div className="player-toast">{playerToast}</div>
             )}
-            <div
-              className={`player-skip${controlsVisible ? " player-skip--visible" : ""}`}
-            >
-              <button
-                type="button"
-                onClick={() => seekPlayer(-90, { relative: true })}
-                aria-label={t("player.skipBack")}
-                title={t("player.skipBack")}
-              >
-                −90s
-              </button>
-              <button
-                type="button"
-                onClick={() => seekPlayer(90, { relative: true })}
-                aria-label={t("player.skipForward")}
-                title={t("player.skipForward")}
-              >
-                +90s
-              </button>
-            </div>
             {/* Universal source-loading overlay, shown instantly on every source/item switch */}
-            {webviewLoading && !resolveError && (
+            {webviewLoading && !resolveError && !sourcePicker && (
               <div
                 style={{
                   position: "absolute",
@@ -2362,12 +2341,16 @@ export default function MoviePage({
         />
       )}
 
+      {dialogOpen && <PlayerDialogs>
       {sourcePicker && (
         <ArabicSourcePicker
           candidates={sourcePicker}
           sourceLabel={PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ?? ""}
           onPick={handlePickCandidate}
-          onClose={() => setSourcePicker(null)}
+          onClose={() => {
+            setSourcePicker(null);
+            setResolveError(t("sources.picker.cancelled"));
+          }}
         />
       )}
 
@@ -2385,6 +2368,8 @@ export default function MoviePage({
           onClose={() => setEmbedwavePickerOpen(false)}
         />
       )}
+
+      </PlayerDialogs>}
 
       {showBlockedModal && (
         <BlockedStatsModal

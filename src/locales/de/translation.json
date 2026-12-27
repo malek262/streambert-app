@@ -1226,6 +1226,7 @@
       "title": "",
       "hint": "",
       "cancel": "",
+      "cancelled": "Kein Titel ausgewählt. Versuche es erneut, um einen Titel auszuwählen.",
       "season": "Staffel {{number}}"
     },
     "unavailable": "Dieser Server ist derzeit nicht verfügbar",
@@ -1448,6 +1449,8 @@
     "quality": "Qualität",
     "auto": "Auto",
     "seek": "Position",
+    "jumpBack": "15 Sekunden zurück",
+    "jumpForward": "15 Sekunden vor",
     "volume": "Lautstärke",
     "subtitles": "Untertitel",
     "off": "Aus",

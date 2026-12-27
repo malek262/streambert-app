@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createPlaybackRecovery,
+  readRefreshSignal,
   waitForPlayerFile,
 } from "../src/utils/playbackRecovery.mjs";
 
@@ -26,9 +27,22 @@ test("a late 403 from the previous episode cannot restart this one or spend its 
   assert.equal(recovery.expired(null, "new"), "ignore");
   assert.equal(recovery.expired("https://example.com/player?t=new", "new"), "ignore");
   assert.equal(recovery.expired(url, "new"), "refresh");
+  assert.equal(recovery.expired(url, "new"), "ignore");
   assert.equal(recovery.expired(`${url}2`, "new2"), "refresh");
   assert.equal(recovery.expired(`${url}3`, "old"), "ignore");
   assert.equal(recovery.expired(`${url}3`, "new3"), "exhausted");
+  assert.equal(recovery.expired(`${url}4`, "new4", "resume"), "refresh");
+});
+
+test("only the current local page can request a stream refresh", () => {
+  const url = "http://127.0.0.1:1234/player?t=active";
+  const message = "__streambert_refresh:retry:2345";
+  assert.deepEqual(readRefreshSignal(message, url, url), { reason: "retry", position: 2345 });
+  assert.equal(readRefreshSignal(message, url + "old", url), null);
+  assert.equal(readRefreshSignal(message, "https://site.test", "https://site.test"), null);
+  for (const invalid of ["-4", "Infinity", "2:foo", "1234567"]) {
+    assert.equal(readRefreshSignal(`__streambert_refresh:resume:${invalid}`, url, url), null);
+  }
 });
 
 test("a redirect can interrupt the guest read before the player is ready", async () => {

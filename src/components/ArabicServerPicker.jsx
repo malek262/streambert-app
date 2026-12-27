@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CloseIcon } from "./Icons";
 import PlayerGuest from "./PlayerGuest";
@@ -102,7 +101,7 @@ export default function ArabicServerPicker({
     return () => window.removeEventListener("keydown", handler, true);
   }, [onClose]);
 
-  return createPortal(
+  return (
     <div className="blocked-modal-overlay arabic-servers-overlay" onClick={onClose}>
       <div ref={panel} className="arabic-picker" role="dialog" aria-modal="true" aria-label={t("sources.embedwave.servers")} onClick={(event) => event.stopPropagation()}>
         {probe && <PlayerGuest ref={guest} src={probe.result.url} partition="persist:player"
@@ -174,6 +173,6 @@ export default function ArabicServerPicker({
           </button>
         </div>
       </div>
-    </div>, document.body,
+    </div>
   );
 }

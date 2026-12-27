@@ -11,7 +11,7 @@ import * as guest from "../platform/tv/guest.js";
 const GuestFrame = forwardRef(function GuestFrame(
   {
     src,
-    sandbox,
+    sandbox: _sandbox,
     style,
     className,
     allowFullScreen = true,
@@ -44,6 +44,7 @@ const GuestFrame = forwardRef(function GuestFrame(
     if (appliedRef.current === src) return;
     appliedRef.current = src;
     urlRef.current = src || "about:blank";
+    if (sessionRef.current) sessionRef.current.url = urlRef.current;
     if (frameRef.current) frameRef.current.src = urlRef.current;
   }, [src]);
 
@@ -54,6 +55,7 @@ const GuestFrame = forwardRef(function GuestFrame(
       getURL: () => urlRef.current,
       loadURL: (url) => {
         urlRef.current = url;
+        if (sessionRef.current) sessionRef.current.url = url;
         if (frameRef.current) frameRef.current.src = url;
         return Promise.resolve();
       },
@@ -73,6 +75,7 @@ const GuestFrame = forwardRef(function GuestFrame(
       },
       set src(value) {
         urlRef.current = value;
+        if (sessionRef.current) sessionRef.current.url = value;
         if (frameRef.current) frameRef.current.src = value;
       },
     }),

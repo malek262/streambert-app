@@ -1,9 +1,19 @@
-import { isLocalPlaybackUrl } from "./embedwaveSelection.mjs";
+import { isLocalPlaybackUrl, samePlaybackLocation } from "./embedwaveSelection.mjs";
+
+// A guest can log arbitrary strings. Accept only the current local player's
+// small, fixed vocabulary and a bounded playback position, never a URL.
+export function readRefreshSignal(message, guestUrl, playerUrl) {
+  if (typeof message !== "string" || !samePlaybackLocation(guestUrl, playerUrl)) return null;
+  const match = /^__streambert_refresh:(error|retry|resume):(\d{1,6})$/.exec(message);
+  if (!match) return null;
+  return { reason: match[1], position: Number(match[2]) };
+}
 
 // One budget per selection or explicit retry. A fresh URL is still the same attempt.
 export function createPlaybackRecovery() {
   let refreshed = false;
   let expiries = 0;
+  let lastToken = null;
   let remaining = [];
   return {
     open(servers) {
@@ -16,9 +26,13 @@ export function createPlaybackRecovery() {
       }
       return remaining.shift() ?? null;
     },
-    expired(playerUrl, token) {
+    expired(playerUrl, token, reason = "error") {
       if (!token || !isLocalPlaybackUrl(playerUrl)) return "ignore";
       if (new URL(playerUrl).searchParams.get("t") !== token) return "ignore";
+      // The proxy and the media element can both report the same failure.
+      if (token === lastToken) return "ignore";
+      lastToken = token;
+      if (reason === "retry" || reason === "resume") expiries = 0;
       if (expiries >= 2) return "exhausted";
       expiries += 1;
       return "refresh";

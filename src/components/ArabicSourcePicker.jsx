@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { CloseIcon } from "./Icons";
+import { focusDialogControl } from "../utils/gamepadSpatialNav";
+import { isTv } from "../platform/capabilities";
 
 /**
  * Shown when a title-resolved provider returns several plausible titles for
@@ -14,24 +16,31 @@ export default function ArabicSourcePicker({
   onClose,
 }) {
   const { t } = useTranslation();
+  const firstItem = useRef(null);
+  const heading = t("sources.picker.title", { source: sourceLabel });
+  useEffect(() => focusDialogControl(firstItem.current, isTv), []);
 
   useEffect(() => {
     const handler = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
   }, [onClose]);
 
   return (
-    <div className="blocked-modal-overlay" onClick={onClose}>
-      <div className="arabic-picker" onClick={(e) => e.stopPropagation()}>
+    <div className="blocked-modal-overlay arabic-servers-overlay" onClick={onClose}>
+      <div className="arabic-picker" role="dialog" aria-modal="true" aria-label={heading} onClick={(e) => e.stopPropagation()}>
         <div className="blocked-modal-header">
           <div className="blocked-modal-title">
-            {t("sources.picker.title", { source: sourceLabel })}
+            {heading}
           </div>
           <button
             className="blocked-modal-close"
+            data-gamepad-close
             onClick={onClose}
             title={t("common.close")}
           >
@@ -45,6 +54,7 @@ export default function ArabicSourcePicker({
           {candidates.map((candidate, index) => (
             <button
               key={candidate.url || candidate.id || index}
+              ref={index === 0 ? firstItem : null}
               className="arabic-picker__item"
               onClick={() => onPick(candidate)}
             >
@@ -55,16 +65,14 @@ export default function ArabicSourcePicker({
                   alt=""
                   loading="lazy"
                 />
-              ) : (
-                <div className="arabic-picker__poster arabic-picker__poster--empty" />
-              )}
+              ) : null}
               <div className="arabic-picker__meta">
-                <span className="arabic-picker__title">{candidate.title}</span>
+                <span className="arabic-picker__title" dir="auto">{candidate.title}</span>
                 <span className="arabic-picker__sub">
                   {[
                     candidate.year,
                     candidate.type === "tv"
-                      ? t("common.tv")
+                      ? t("common.series")
                       : candidate.type === "movie"
                         ? t("common.movie")
                         : null,

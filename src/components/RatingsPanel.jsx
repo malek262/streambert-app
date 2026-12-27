@@ -63,13 +63,15 @@ export function PrimaryRating({ ratings, fallback = null }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <span className="detail-rating" title={tooltip}>
+    <span className="detail-rating" title={tooltip} dir="ltr">
       {source === "imdb" ? <ImdbIcon height={20} /> : <TmdbIcon height={20} />}
       <span className="detail-rating__value">
         {(source === "tmdb" && value > 10 ? value / 10 : value).toFixed(1)}
       </span>
-      <span className="detail-rating__max">/10</span>
-      {votes && <span className="detail-rating__votes">{votes}</span>}
+      <span className="detail-rating__scale">
+        <span className="detail-rating__max">/10</span>
+        {votes && <span className="detail-rating__votes" aria-label={t("ratings.votes", { count: votes })}>{votes}</span>}
+      </span>
     </span>
   );
 }

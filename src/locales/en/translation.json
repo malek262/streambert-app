@@ -1445,6 +1445,7 @@
     },
     "picker": {
       "title": "Pick the title on {{source}}",
+      "cancelled": "No title selected. Try again to choose a title.",
       "hint": "Several titles matched. Choose the right one to continue.",
       "cancel": "Cancel",
       "season": "Season {{number}}"
@@ -1675,6 +1676,8 @@
     "quality": "Quality",
     "auto": "Auto",
     "seek": "Seek",
+    "jumpBack": "Skip back 15 seconds",
+    "jumpForward": "Skip forward 15 seconds",
     "volume": "Volume",
     "subtitles": "Subtitles",
     "off": "Off",

@@ -666,6 +666,39 @@ test("a dead stream retries the next ranked title of the same provider", async (
 
 // ── Wecima ──────────────────────────────────────────────────────────────────
 
+for (const mode of ["missing", "rejected"]) {
+  test(`Wecima still uses REST when live search is ${mode}`, async () => {
+    const base = "https://site.test";
+    const http = stubHttp((url) => {
+      if (url === `${base}/`) return { body: mode === "missing" ? "<html/>" :
+        `var WecimaPro = {"ajax":"${base}/ajax","nonce":"expired"};` };
+      if (url === `${base}/ajax`) return { status: 403 };
+      if (url.includes("/wp-json/")) return { body: JSON.stringify([{ title: "فيلم Oasis", url: `${base}/film` }]) };
+      if (url === `${base}/film`) return { body: `<li data-watch="${base}/?edn_player=1">Main</li>` };
+      if (url.includes("edn_player")) return { body: `const videoUrl = "https://cdn.test/movie.mp4";` };
+      if (url.endsWith("movie.mp4")) return { status: 206, headers: { "content-type": "video/mp4" } };
+    });
+    const layer = fastLayer({ http, domains: fixedDomains(base) });
+    const result = await layer.resolveArabicSource({ sourceId: "wecima", type: "movie", title: "Oasis" });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.pageUrl, `${base}/film`);
+  });
+}
+
+test("Wecima retires a default nginx landing page and uses the next configured seed", async () => {
+  const http = stubHttp(url => {
+    if (url === "https://old.test/") return { body: "<title>Welcome to nginx!</title>" };
+    if (url === "https://new.test/") return { body: "<title>Wecima</title>" };
+    if (url.startsWith("https://new.test/wp-json/")) return { body: "[]" };
+  });
+  const domains = createDomainResolver({ request: http.request, seeds: { wecima: ["https://old.test", "https://new.test"] } });
+  const layer = fastLayer({ http, domains });
+  await layer.resolveArabicSource({ sourceId: "wecima", type: "movie", title: "Oasis" });
+  assert.equal(domains.knownOrigin("wecima"), "https://new.test");
+  assert.equal(domains.isDead("wecima", "https://old.test"), true);
+  assert.ok(http.calls.some(call => call.url.startsWith("https://new.test/wp-json/")));
+});
+
 test("Wecima uses the nonce live search, the REST fallback and the official server", async () => {
   const base = "https://wecima.energy";
   const playerUrl = "https://mycima-my.com/?edn_player=1abc";
@@ -973,6 +1006,28 @@ test("FaselHD retries an empty search and refreshes stale hits, but never reuses
   listing = "new";
   assert.equal((await resolve()).url, `${base}/video_player?player_token=ABC3`);
   assert.ok(searches > before);
+});
+
+test("FaselHD distinguishes numbered titles by season and resolves each episode afresh", async () => {
+  const base = "https://site.test";
+  const http = stubHttp((url) => {
+    if (url.endsWith("admin-ajax.php")) return { body: `
+      <a href="/seasons/second">مسلسل Weak Hero Class 2 الموسم الثاني</a>
+      <a href="/seasons/first">مسلسل Weak Hero Class 1 الموسم الأول</a>` };
+    if (url.includes("/seasons/")) {
+      const season = url.endsWith("first") ? "الأول" : "الثاني";
+      return { body: [1, 2].map(n => `<a href="/episodes/show-الموسم-${season}-الحلقة-${n}">الحلقة ${n}</a>`).join("") };
+    }
+    if (url.includes("/episodes/")) return { body: `<iframe src="${base}/video_player?player_token=abc"></iframe>` };
+  });
+  const layer = fastLayer({ http, domains: fixedDomains(base) });
+  for (const [season, episode] of [[1, 1], [1, 2], [2, 1]]) {
+    const result = await layer.resolveArabicSource({ sourceId: "faselhd", type: "tv", title: "Weak Hero", season, episode });
+    assert.equal(result.ok, true, `S${season}E${episode} should not ask for the season`);
+    assert.ok(decodeURI(result.pageUrl).endsWith(`الموسم-${season === 1 ? "الأول" : "الثاني"}-الحلقة-${episode}`));
+  }
+  assert.equal(http.calls.filter(c => c.url.endsWith("/seasons/first")).length, 1);
+  assert.equal(http.calls.filter(c => c.url.includes("/episodes/")).length, 3);
 });
 
 test("FaselHD warms the session, throttles a 429 and uses the direct episode links", async () => {
@@ -1358,6 +1413,21 @@ test("a server token that rotated is rejected, never replaced by the page's firs
   assert.equal(http.calls.length, 1);
 });
 
+test("media probes are bounded and reject HTML error pages served with HTTP 200", async () => {
+  const timeouts = [];
+  const http = stubHttp((url, options) => {
+    timeouts.push(options.timeoutMs);
+    if (url.endsWith("/master")) return { body: "#EXTM3U\n#EXTINF:10,\nsegment" };
+    return { headers: { "content-type": "text/html; charset=UTF-8" }, body: "<html>Unavailable</html>" };
+  });
+  const layer = fastLayer({ http });
+  const ctx = layer.createContext();
+  assert.equal(await layer.verifyStream({ kind: "m3u8", url: "https://cdn.test/master" }, ctx), false);
+  assert.equal(await layer.verifyStream({ kind: "mp4", url: "https://cdn.test/movie" }, ctx), false);
+  assert.equal(timeouts.length, 3);
+  assert.ok(timeouts.every(timeout => timeout > 0 && timeout <= 6000));
+});
+
 test("oversized playlist segment failures retain HTTP status when deciding validity", async () => {
   const verify = status => {
     const http = stubHttp(url => {
@@ -1595,6 +1665,10 @@ test("a title the provider only knows under its own name is resolved on the seco
 
   const without = await layer.resolveArabicSource(args);
   assert.equal(without.ok, false, "the English name matches nothing in an Arabic index");
+  const deferred = await layer.resolveArabicSource({ ...args, deferAltTitles: true });
+  assert.equal(deferred.needsAltTitles, true);
+  const secondPass = await layer.resolveArabicSource({ ...args, alternativesOnly: true, altTitles: ["الرفاق"] });
+  assert.equal(secondPass.ok, true);
 
   const withAlt = await layer.resolveArabicSource({ ...args, altTitles: ["الرفاق"] });
   assert.equal(withAlt.ok, true);

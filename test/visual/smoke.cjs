@@ -227,6 +227,30 @@ async function verifyControls() {
     check(document.querySelector('.db-input').value === '', 'A new category kept the old query');
     check(main.scrollTop < 2, 'A new category kept the old offset');
   })()`);
+
+  await win.loadFile(path.resolve("dist/visual/index.html"), { search: "view=playback" });
+  await win.webContents.executeJavaScript(`(async () => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const get = selector => document.querySelector(selector);
+    await document.fonts.ready;
+    await frame();
+    const scale = get('.detail-rating__max').getBoundingClientRect();
+    const votes = get('.detail-rating__votes').getBoundingClientRect();
+    if (scale.bottom > votes.top || Math.abs(scale.left - votes.left) > 1) throw new Error('Votes not stacked under /10');
+    const wrap = get('.player-wrap');
+    await wrap.requestFullscreen();
+    get('[data-open-picker]').click();
+    await frame();
+    const first = get('.arabic-picker__item');
+    if (!first || !document.fullscreenElement?.contains(first) || first !== document.activeElement)
+      throw new Error('Title picker unavailable in fullscreen');
+    if (get('.arabic-picker__sub').textContent.includes('common.')) throw new Error('Untranslated media type');
+    first.click();
+    await frame();
+    if (wrap.dataset.picked !== '1' || get('.arabic-picker') || document.fullscreenElement !== wrap)
+      throw new Error('Title selection interrupted fullscreen');
+    await document.exitFullscreen();
+  })()`, true);
 }
 
 app

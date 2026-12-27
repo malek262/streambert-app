@@ -121,6 +121,7 @@ import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 import ArabicSourceLoader from "../components/ArabicSourceLoader";
 import ArabicSourcePicker from "../components/ArabicSourcePicker";
+import PlayerDialogs from "../components/PlayerDialogs";
 import EmbedwaveSourcePicker from "../components/EmbedwaveSourcePicker";
 import EmbedwaveLoader from "../components/EmbedwaveLoader";
 import PlayerServerStatus from "../components/PlayerServerStatus";
@@ -461,6 +462,7 @@ export default function TVPage({
   // Title-resolved sources: disambiguation candidates + the title actually matched
   const [sourcePicker, setSourcePicker] = useState(null);
   const [matchedSource, setMatchedSource] = useState(null);
+  // Season hubs can serve other episodes. An individual episode page cannot.
   const pickedCandidateRef = useRef(null);
   // Native EmbedWave: the provider catalog as it fills in, and its picker
   const [embedwaveProviders, setEmbedwaveProviders] = useState([]);
@@ -778,7 +780,6 @@ export default function TVPage({
     resetPlayerState();
     setShowSourceMenu(false);
     setShowSubMenu(false);
-    pickedCandidateRef.current = null;
     resolveEpochRef.current += 1;
     embedwaveRequestIdRef.current = null;
     embedwaveQualitiesRef.current = null;
@@ -848,6 +849,7 @@ export default function TVPage({
   const currentProgressKey = selectedEp
     ? `tv_${item.id}_s${selectedSeason}e${selectedEp.episode_number}`
     : null;
+  const choiceKey = `${item.id}:${playerSource}:${selectedSeason}:${dubMode}`;
   const { pickNonce, setPickNonce, openWebview, retryPlayback, setSelection, serverPicker,
     arabicPickerOpen, setPickerOpen } = usePlaybackRecovery({
     playing,
@@ -862,6 +864,7 @@ export default function TVPage({
     setWebviewLoading,
     setUnhealthyHost,
     setResolveError,
+    resolveError,
     streamHeadersRef,
     setM3u8Url,
   });
@@ -908,6 +911,10 @@ export default function TVPage({
     const run = async () => {
       try {
         if (isTitleResolved) {
+          const choice = pickedCandidateRef.current;
+          const candidate = choice?.key === choiceKey &&
+            (choice.episode === epNum || choice.candidate.kind === "seasons")
+            ? choice.candidate : null;
           const res = await resolveSourceFlow(
             isEmbedwave
               ? {
@@ -929,7 +936,8 @@ export default function TVPage({
                   year: year || null,
                   season: selectedSeason,
                   episode: epNum,
-                  candidate: pickedCandidateRef.current,
+                  candidate,
+                  reuseChoice: !!candidate && choice.episode !== epNum,
                   // The site's own name for this show is fetched from TMDB in
                   // the flow; the key never leaves the renderer.
                   tmdbId: item.id,
@@ -938,6 +946,7 @@ export default function TVPage({
             { startTime, isCurrent },
           );
           if (!stillCurrent()) return;
+          if (res.choiceExpired || (!res.ok && candidate)) pickedCandidateRef.current = null;
           if (res.providers) {
             setEmbedwaveProviders(res.providers);
             setEmbedwaveLoading(false);
@@ -1043,7 +1052,7 @@ export default function TVPage({
         embedwaveRequestIdRef.current = null;
       }
     };
-  }, [playing, currentProgressKey, playerSource, dubMode, pickNonce, openWebview, setSelection]);
+  }, [playing, currentProgressKey, choiceKey, playerSource, dubMode, pickNonce, openWebview, setSelection]);
 
   // The native EmbedWave resolver paints its provider list as answers arrive
   useEffect(() => {
@@ -1072,10 +1081,10 @@ export default function TVPage({
   // The user picked one of the ambiguous titles: resolve again from that item
   const handlePickCandidate = useCallback(
     (candidate) => {
-      pickedCandidateRef.current = candidate;
+      pickedCandidateRef.current = { candidate, key: choiceKey, episode: selectedEp.episode_number };
       retryPlayback();
     },
-    [retryPlayback],
+    [retryPlayback, choiceKey, selectedEp],
   );
 
   // Providers that expose several audio tracks open on the title's original
@@ -1665,10 +1674,7 @@ export default function TVPage({
     [seasons, selectedSeason, currentSeasonEpisodes, item.id, onMarkUnwatched],
   );
 
-  // Resume where the user stopped, and skip ±90 s, on every embed provider.
-  // The app's own overlay (resume toast, ±90 s) follows the pointer: it appears
-  // on mouse movement and hides again after a short idle, so it never sits on
-  // top of the provider's controls.
+  // Resume feedback and subtitle placement follow the pointer.
   const [controlsVisible, setControlsVisible] = useState(false);
   const controlsTimerRef = useRef(null);
   const showControls = useCallback(() => {
@@ -1683,7 +1689,7 @@ export default function TVPage({
     [],
   );
 
-  const { seek: seekPlayer, toast: playerToast } = usePlayerSeek({
+  const { toast: playerToast } = usePlayerSeek({
     playing,
     progressKey: currentProgressKey,
     isAsync,
@@ -2139,20 +2145,6 @@ export default function TVPage({
     readPlayerEvents,
   ]);
 
-  // Skip backward/forward by N seconds via webview JS injection
-  const seekBy = useCallback(async (seconds) => {
-    try {
-      const wv = webviewRef.current;
-      if (!wv) return;
-      await wv.executeJavaScript(`
-        (() => {
-          const v = document.querySelector('video');
-          if (v) v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + ${seconds}));
-        })()
-      `);
-    } catch {}
-  }, []);
-
   useEffect(() => {
     const wv = webviewRef.current;
     // The script checks the guest document for the built-in player marker.
@@ -2192,14 +2184,15 @@ export default function TVPage({
       window.removeEventListener("streambert:gamepad-settings-changed", handler);
   }, []);
 
+  const dialogOpen = !!sourcePicker || arabicPickerOpen || embedwavePickerOpen;
   useEffect(() => {
-    setPlayerGamepadActive(gamepadEnabled && playing && !arabicPickerOpen);
+    setPlayerGamepadActive(gamepadEnabled && playing && !dialogOpen);
     return () => setPlayerGamepadActive(false);
-  }, [playing, gamepadEnabled, arabicPickerOpen]);
+  }, [playing, gamepadEnabled, dialogOpen]);
 
   useEffect(() => {
     const wv = webviewRef.current;
-    if (!wv || !playing || !gamepadEnabled || arabicPickerOpen) return;
+    if (!wv || !playing || !gamepadEnabled || dialogOpen) return;
 
     const inject = () => {
       wv.executeJavaScript(GAMEPAD_PLAYER_SCRIPT).catch(() => {});
@@ -2228,7 +2221,7 @@ export default function TVPage({
       } catch {}
     };
     // playerSource: the webview is remounted when the UA mode changes
-  }, [playing, gamepadEnabled, playerSource, arabicPickerOpen]);
+  }, [playing, gamepadEnabled, playerSource, dialogOpen]);
 
   const playEpisode = useCallback(
     (ep) => {
@@ -2760,7 +2753,7 @@ export default function TVPage({
                 onMouseMove={showControls}
               >
                 {/* Universal source-loading overlay, shown instantly on every source/episode switch */}
-                {webviewLoading && !resolveError && (
+                {webviewLoading && !resolveError && !sourcePicker && (
                   <div
                     style={{
                       position: "absolute",
@@ -3092,26 +3085,6 @@ export default function TVPage({
                 {playerToast && controlsVisible && (
                   <div className="player-toast">{playerToast}</div>
                 )}
-                <div
-                  className={`player-skip${controlsVisible ? " player-skip--visible" : ""}`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => seekPlayer(-90, { relative: true })}
-                    aria-label={t("player.skipBack")}
-                    title={t("player.skipBack")}
-                  >
-                    −90s
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => seekPlayer(90, { relative: true })}
-                    aria-label={t("player.skipForward")}
-                    title={t("player.skipForward")}
-                  >
-                    +90s
-                  </button>
-                </div>
                 <PlayerGuest
                   ref={setWebviewRef}
                   // A fresh guest per UA mode: loadURL's userAgent override sticks
@@ -3796,12 +3769,16 @@ export default function TVPage({
         />
       )}
 
+      {dialogOpen && <PlayerDialogs>
       {sourcePicker && (
         <ArabicSourcePicker
           candidates={sourcePicker}
           sourceLabel={PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ?? ""}
           onPick={handlePickCandidate}
-          onClose={() => setSourcePicker(null)}
+          onClose={() => {
+            setSourcePicker(null);
+            setResolveError(t("sources.picker.cancelled"));
+          }}
         />
       )}
 
@@ -3819,6 +3796,8 @@ export default function TVPage({
           onClose={() => setEmbedwavePickerOpen(false)}
         />
       )}
+
+      </PlayerDialogs>}
 
       {showBlockedModal && (
         <BlockedStatsModal

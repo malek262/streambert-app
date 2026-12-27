@@ -60,6 +60,12 @@ function handleMessage(event) {
       dispatch(session, "did-finish-load", { isMainFrame: true, validatedURL: session.url });
       break;
     case "console":
+      // A nested or previously loaded frame cannot speak for the local player.
+      if (typeof msg.data?.message !== "string") break;
+      if (msg.data.message.startsWith("__streambert_refresh:")) {
+        if (session.frame?.contentWindow !== event.source || !session.url.startsWith("http://127.0.0.1:")) break;
+        if (event.origin !== new URL(session.url).origin) break;
+      }
       dispatch(session, "console-message", msg.data);
       break;
     case "fullscreen":

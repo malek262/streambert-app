@@ -460,6 +460,7 @@ async function setPlayerVideo(args = {}) {
   _streams.set(token, {
     token,
     url,
+    renewable: args.renewable === true,
     kind: args.kind === "m3u8" ? "m3u8" : "mp4",
     headers,
     allowPrivate,
