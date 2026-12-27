@@ -8,21 +8,23 @@
 
 > **Modified build by Malek-Rsh.** One codebase, two builds: the Electron desktop app
 > (Linux) and the Android TV / Google TV app. Both ship from the same release.
-A cross-platform Electron Desktop App to stream and download any Movie, TV Series or Anime in the World. Zero Ads and Tracking[*](#privacy-disclaimer) <br></br>
+
+Stream movies, series and anime from third-party providers. Save titles to your library, resume episodes and manage subtitles. Linux also supports offline downloads.
 
 ![Logo](public/logo.svg)
 
-[Installation](#requirements)
+[Install Streambert](#installation) · [Latest release](https://github.com/malek262/streambert-app/releases/latest) · [Source health](https://github.com/malek262/streambert-app/issues/6)
 
-## Why Streambert?
-- 🎦 **Streaming:** Stream any Movie, Anime or TV Series from around the World.
-- 📥 **Downloading:** Download anything you want to watch.
-- 📃 **Subtitles:** Download and manage Subtitles.
-- ⚙️ **Customizability:** Customize the Interface and Features to your unique needs.
-- 📚 **Library:** Track what you watched, save stuff you want to watch and manage your Downloads.
-- ✨ **Trending:** Discover new things to Watch every Day.
-- 🛡️ **Privacy:** Completely Ads and Tracker free, forever.
-- ⚡ **Speed:** Stream faster than any Browser can, download with multithreading.
+## Playback and sources
+
+The built-in player puts **15- and 90-second jumps** beside Play. Embedded web players keep their own controls. Title and server pickers stay visible in fullscreen. FaselHD uses the selected season to match episodes and can reuse your season selection for the next episode.
+
+If an Arabic playback link expires, Streambert tries to renew it and resume from your saved position. **Try again** requests a fresh link. If a manual server switch fails, the current stream stays open.
+
+In **Settings → Sources**, choose **Update now** to check the signed Arabic source list. The app normally checks every six hours and keeps the current list if verification fails. The [seven-day GitHub observation](https://github.com/malek262/streambert-app/issues/6) reports homepage and catalogue checks. Results can vary by region and do not guarantee playback. The trial never publishes source changes. [Monitoring and signing guide](docs/provider-health.md).
+
+<details>
+<summary>Screenshots</summary>
 
 ![Explore new Stuff](screenshots/trending.png)
 ![Watch TV Series](screenshots/series.png)
@@ -33,98 +35,39 @@ A cross-platform Electron Desktop App to stream and download any Movie, TV Serie
 ![Customize](screenshots/customize-2.png)
 ![Download Subtitles](screenshots/subs.png)
 ![Download Everything](screenshots/download.png)
+</details>
 ---
 [![Stargazers](https://reporoster.com/stars/dark/malek262/streambert-app)](https://github.com/malek262/streambert-app/stargazers)
 ---
-## Streaming
-The Application gets video streams from different hosters/aggregators, see [PLAYER_SOURCES](src/utils/api.js). <br></br>
-It fetches Information for Images, Info Texts, Search and Homepage from [tmdb](https://www.themoviedb.org/).
-
----
-
-## Downloading
-You can download those Video Streams because the Program sources Links to their .m3u8 Playlist Files ([similar to this Browser Extension](https://addons.mozilla.org/en-US/firefox/addon/m3u8-link-finder/)). <br></br>
-Once you click 'Download' these Links are used to download the Full Movie/TV Episode using [this Program](https://github.com/truelockmc/vid-dl-cli-only). You can then watch them In-App or take the Files on any Storage Medium you want.
-
----
-
-## Anime
-You can also watch Anime, the App checks if a Movie or Series is an Anime and then sources its Metadata from [AniList](https://anilist.co/) instead of [tmdb](https://www.themoviedb.org/). <br></br>
-Media Files for Animes are scraped from AllManga.to (i stole this mechanic from [ani-cli](https://github.com/pystardust/ani-cli)). The App directly gets .mp4 Files and doesnt evem show you the AllManga website, you can also download these Files, just like any other Content.
-
-
-## Requirements
-
-- [Node.js](https://nodejs.org/) (>=22.12.0) installed (only if you aren't using [prebuilt Binaries](https://github.com/malek262/streambert-app/releases/latest))
-- A free TMDB API Read Access Token ([Guide on how to get one](tmdb-tutorial.md))
-- For downloading, [this Program](https://github.com/truelockmc/vid-dl-cli-only/releases/latest) somewhere on your PC and [ffmpeg](https://ffmpeg.org/download.html) installed
-
----
 ## Installation
-On first launch you'll be prompted to enter your TMDB API key. ([Guide on how to get one](tmdb-tutorial.md))
-It's saved locally, you only need to do this once.
 
-### Linux, Manual (.deb / .AppImage / .pacman)
+Download the package for your device from [Releases](https://github.com/malek262/streambert-app/releases/latest). Starting with 2.7.6, each release includes `SHA256SUMS` for verifying the downloads. On first launch, enter a free [TMDB API Read Access Token](tmdb-tutorial.md) for catalogue metadata. Streambert also uses [AniList](https://anilist.co/) for anime.
 
-Download the latest `.deb` `.rpm` `.pacman` or `.AppImage` from the [Releases](https://github.com/malek262/streambert-app/releases/latest) page. The same release carries the Android TV / Google TV APK.
+**Android TV / Google TV:** Transfer the signed `streambert-<version>-android.apk` to your TV and open it with a file manager. Allow installation from that file manager if prompted. Use the remote to navigate. Downloads are disabled on TV.
+
+**Linux (x86-64):** Choose the command for the package you downloaded. The built-in downloader works with supported [sources](src/utils/playerSources.mjs). Install [FFmpeg](https://ffmpeg.org/download.html) to combine separate audio tracks or remux transport streams to MP4.
+
 ```bash
-# .deb
-sudo dpkg -i streambert_*.deb
+# Debian / Ubuntu
+sudo apt install ./streambert-*-amd64.deb
+
+# Fedora
+sudo dnf install ./streambert-*.x86_64.rpm
 
 # Arch Linux (.pacman)
 sudo pacman -U streambert-*.pacman
 
-# .AppImage (you can also do it with Gearlever)
-chmod +x Streambert-x64.AppImage && ./Streambert-x64.AppImage
+# AppImage
+chmod +x streambert-*-x86_64.AppImage
+./streambert-*-x86_64.AppImage
 ```
-
-### Windows
-
-Download the latest `Streambert Setup *.exe` from the [Releases](https://github.com/malek262/streambert-app/releases/latest) page and run it.
-
-### macOS
-Download the latest `Streambert-*-universal.dmg` from the [Releases](https://github.com/malek262/streambert-app/releases/latest) page, open it and drag Streambert to your Applications folder.
 
 ---
 
 
 ## Building from Source
-1. Install dependencies:
-```bash
-npm install
-```
-2. Build
-```bash
-npm run dist:win   
-```
-or
-```bash
-npm run dist:linux 
-```
-or (for Arch Linux)
-```bash
-npm run dist:arch
-```
-or (for an AppImage only)
-```bash
-npm run dist:appimage
-```
-or (for a .deb only)
-```bash
-npm run dist:deb
-```
-or (for a .rpm only)
-```bash
-npm run dist:rpm
-```
-or (for macOS)
-```bash
-npm run dist:mac
-```
-or (build all platforms at once)
-```bash
-npm run dist
-```
+
+Use [Node.js](https://nodejs.org/) 22.12 or later and run `npm ci`. Run `npm start` for Electron or `npm run dist:linux` for Linux packages. For Android TV, build the web bundle with `npm run build:tv` before assembling the APK. See the [TV build workflow](.github/workflows/tv-build.yml) for the Android SDK, JDK and Gradle setup.
 
 > [!IMPORTANT]
 > If you are building/installing on Arch Linux and encounter errors, you may need these libraries:
@@ -145,10 +88,7 @@ You can also help translating this app into your language on [weblate](https://h
 [![Translation status](https://hosted.weblate.org/widget/streambert/desktop-app/horizontal-auto.svg?sort=percent)](https://hosted.weblate.org/engage/streambert/)
 
 ## Privacy Disclaimer
-Streambert itself does not collect ANY data. There is no centralized service which the app relies on.
-However, the streaming sources and github (for downloading updates in-app) may still collect your data.
-
-Streambert has built-in tracker/- and adblocking, but obviously that is not perfect.
+Streambert contacts metadata services, streaming providers and GitHub for releases, source updates and health reports. These services may log requests. The built-in ad and tracker blocker cannot block every request. The scheduled health checks run on GitHub independently of your viewing history.
 
 ## Legal Disclaimer
 
@@ -229,7 +169,7 @@ Project Root
         ├── watchedFilter.mjs    # watched/started filtering
         ├── nextUp.mjs           # next-episode computation
         ├── recommendation.mjs   # taste profile, scoring, MMR
-        ├── playerSources.mjs    # 21 sources + capabilities
+        ├── playerSources.mjs    # source definitions and capabilities
         ├── discovery*.mjs       # discover model and TMDB mapping
         └── …
 ```
