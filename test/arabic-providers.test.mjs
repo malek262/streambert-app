@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import arabicProviders from "../src/ipc/arabicProviders.js";
 
-const { createProviderRegistry, normalizeProviders, compareVersions, BUILT_IN } = arabicProviders;
+const { normalizeProviders, compareVersions, BUILT_IN } = arabicProviders;
+// Fixture-only trust boundary for the version, persistence and ETag tests.
+// The real signature and scope policy are tested in provider-security.test.mjs.
+const createProviderRegistry = options => arabicProviders.createProviderRegistry({
+  ...options, authenticate: () => true,
+});
 
 /** A store that behaves like the file / localStorage one. */
 function memoryStore() {
@@ -88,6 +93,7 @@ test("a newer file is downloaded, stored and used", async () => {
 
   // a second registry reads the stored file without a request
   const again = createProviderRegistry({ store, now: () => 2000, builtIn: file("2026-12-22.1", { faselhd: { seeds: ["https://faselhd.pro"] } }) });
+  await again.ready;
   assert.deepEqual(again.seedsFor("faselhd"), ["https://faselhd.new"]);
   assert.equal(again.status().source, "remote");
 });
@@ -108,6 +114,7 @@ test("a server rollback rejects both its data and its ETag", async () => {
       return { status: 200, headers: { etag: '"old"' }, body: JSON.stringify(base) };
     },
   });
+  await registry.ready;
   assert.deepEqual(registry.seedsFor("faselhd"), ["https://faselhd.new"]);
   const result = await registry.refresh({ force: true });
   assert.equal(result.older, true);

@@ -8,6 +8,7 @@ import DiscoverBuilder from "../../src/components/discover/DiscoverBuilder";
 import { createModel, getPresets } from "../../src/utils/discoveryModel.mjs";
 import { PrimaryRating, RatingChips } from "../../src/components/RatingsPanel";
 import PlayerDialogs from "../../src/components/PlayerDialogs";
+import ProviderHealth from "../../src/components/ProviderHealth";
 import ArabicSourcePicker from "../../src/components/ArabicSourcePicker";
 import { RankedShelf } from "../../src/components/HomeRow";
 import Sidebar from "../../src/components/Sidebar";
@@ -242,9 +243,19 @@ function Fixture() {
 }
 
 const view = location.search.replace("?view=", "");
+function HealthFixture() {
+  const stamp = Date.now();
+  return (
+    <main style={{ padding: 18, maxWidth: 760 }}>
+      <ProviderHealth status={{ version: "2026-12-27.1", updatedAt: stamp, lastCheckedAt: stamp,
+        providers: ["FaselHD", "Wecima", "Shahid4u", "AlooyTV"].map(name => ({ id: name, name, enabled: true, seeds: ["https://example.test"] })),
+      }} monitor={{ version: "2026-12-27.1", checkedAt: stamp, providers: { FaselHD: "matched", Wecima: "placeholder", Shahid4u: "restricted" } }} />
+    </main>
+  );
+}
 const shelf = view === "shelf";
 const session = view === "session";
 if (shelf || session) document.body.classList.add("no-anim");
 createRoot(document.getElementById("root")).render(
-  view === "playback" ? <PlaybackFixture /> : session ? <SessionFixture /> : shelf ? <ShelfFixture /> : <Fixture />,
+  view === "health" ? <HealthFixture /> : view === "playback" ? <PlaybackFixture /> : session ? <SessionFixture /> : shelf ? <ShelfFixture /> : <Fixture />,
 );

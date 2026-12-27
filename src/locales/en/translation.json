@@ -1429,6 +1429,14 @@
     "markWatchedVerb": "Mark watched",
     "watchedVerb": "Watched"
   },
+  "health": {
+    "title": "Sources", "check": "Update now", "checking": "Checking…",
+    "kept": "Update unavailable. Kept your current list.", "updated": "List updated.", "current": "List is up to date.",
+    "remote": "Verified list", "bundled": "Built-in list", "published": "Published {{date}}", "checked": "List checked: {{date}}",
+    "complete": "Observation ended. Last results:", "stale": "Report out of date.", "observing": "Seven-day observation.", "unknown": "No GitHub report available.",
+    "observed": "GitHub check: {{date}}", "local": "This device: {{date}}", "scope": "Checks cover the homepage. Playback depends on the title and server.",
+    "off": "Off", "matched": "Page matched", "untrusted": "Review address", "changed": "Page changed", "placeholder": "Placeholder page", "restricted": "Access limited", "offline": "Unreachable", "inconclusive": "Inconclusive", "deferred": "Deferred", "unchecked": "Not checked", "reachable": "Responding"
+  },
   "sources": {
     "groups": {
       "arabic": "Arabic",

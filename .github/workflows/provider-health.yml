@@ -1,0 +1,100 @@
+name: Source health observation
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: provider-health-trial
+  cancel-in-progress: false
+env:
+  TRIAL_START: ${{ vars.PROVIDER_TRIAL_START }}
+
+jobs:
+  plan:
+    if: github.repository == 'malek262/streambert-app' && github.ref == 'refs/heads/main' && vars.PROVIDER_TRIAL_START != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      scan: ${{ steps.plan.outputs.scan }}
+      finish: ${{ steps.plan.outputs.finish }}
+      pauses: ${{ steps.plan.outputs.pauses }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        run: node scripts/provider-dashboard.mjs plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  observe:
+    needs: plan
+    if: needs.plan.outputs.scan == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.observe.outputs.report }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: node --test --test-concurrency=1 test/arabic-sources.test.mjs test/provider-security.test.mjs test/provider-health.test.mjs test/provider-diagnosis.test.mjs
+      - id: observe
+        env:
+          PAUSES: ${{ needs.plan.outputs.pauses }}
+        run: node scripts/provider-health.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: provider-health
+          path: provider-health.json
+          retention-days: 14
+          if-no-files-found: error
+
+  dashboard:
+    needs: [plan, observe]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.observe.result == 'success' || needs.plan.outputs.finish == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      diagnostics: ${{ steps.dashboard.outputs.diagnostics }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: dashboard
+        run: node scripts/provider-dashboard.mjs publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.observe.outputs.report }}
+
+  diagnosis:
+    needs: dashboard
+    if: needs.dashboard.outputs.diagnostics != '' && vars.PROVIDER_AI_MODEL != '' && vars.PROVIDER_AI != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Diagnose persistent failures (advisory only)
+        run: node scripts/provider-diagnosis.mjs
+        env:
+          PROVIDER_AI_BASE_URL: ${{ secrets.PROVIDER_AI_BASE_URL }}
+          PROVIDER_AI_API_KEY: ${{ secrets.PROVIDER_AI_API_KEY }}
+          PROVIDER_AI_MODEL: ${{ vars.PROVIDER_AI_MODEL }}
+          DIAGNOSTICS: ${{ needs.dashboard.outputs.diagnostics }}
