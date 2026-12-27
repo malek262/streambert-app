@@ -22,6 +22,8 @@ export const PLAYER_LABEL_KEYS = [
   "quality",
   "auto",
   "seek",
+  "jumpBack",
+  "jumpForward",
   "volume",
   "subtitles",
   "off",
@@ -36,5 +38,7 @@ export function playerPageOptions() {
     ) ?? ACCENT_PRESETS[0];
   const labels = {};
   for (const key of PLAYER_LABEL_KEYS) labels[key] = i18n.t(`playerPage.${key}`);
+  labels.skipBack = i18n.t("player.skipBack");
+  labels.skipForward = i18n.t("player.skipForward");
   return { accent: preset.color, language: i18n.language, labels };
 }

@@ -10,7 +10,7 @@
 // spinner while it buffers, and a retry when the stream fails.
 //
 // The host page keeps reading this <video> through the main process
-// (progress, resume, ±90 s skip, the app's own subtitle layer), so nothing
+// (progress, resume and the app's own subtitle layer), so nothing
 // here may hide the element or replace it: one <video id="v"> stays the single
 // media element of the page.
 //
@@ -32,6 +32,10 @@ const DEFAULT_LABELS = {
   quality: "Quality",
   auto: "Auto",
   seek: "Seek",
+  jumpBack: "Skip back 15 seconds",
+  jumpForward: "Skip forward 15 seconds",
+  skipBack: "Skip back 90 seconds",
+  skipForward: "Skip forward 90 seconds",
   volume: "Volume",
   subtitles: "Subtitles",
   off: "Off",
@@ -123,6 +127,18 @@ function buildPlayerPage(config = {}, { token = "", nonce = "" } = {}) {
   );
   const safeToken = escapeHtmlAttr(token);
   const safeNonce = escapeHtmlAttr(nonce);
+  const jumpButton = (id, seconds) => {
+    const label = escapeHtmlAttr(labels[id]);
+    const long = Math.abs(seconds) === 90;
+    const arrow = long ? "M7 7l5 5-5 5m7-10 5 5-5 5" : "M4 4v6h6M4 10a9 9 0 1 1 1 7";
+    const flip = (seconds < 0) === long;
+    return `<button id="${id}" class="btn jump${long ? " jump-long" : ""}" type="button" aria-label="${label}" title="${label}">
+      <svg aria-hidden="true" viewBox="0 0 26 26" fill="none">
+        <path d="${arrow}" transform="${flip ? "translate(26 0) scale(-1 1)" : ""}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        ${long ? "" : '<text x="13" y="17" text-anchor="middle" fill="currentColor" font-size="8.5" font-weight="700">15</text>'}
+      </svg>${long ? '<span aria-hidden="true">90</span>' : ""}
+    </button>`;
+  };
 
   return `<!DOCTYPE html>
 <html lang="${language}"><head><meta charset="utf-8">
@@ -174,7 +190,7 @@ video::cue{font-size:var(--cue-size,1em)}
 .controls{position:absolute;left:0;right:0;bottom:0;z-index:7;padding:22px 14px 10px;
   background:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.72) 45%,rgba(0,0,0,.9) 100%);
   transition:opacity .25s ease}
-#stage.idle .controls:not(:focus-within){opacity:0;pointer-events:none}
+#stage.idle .controls:not(:has(:focus-visible)){opacity:0;pointer-events:none}
 .row{display:flex;align-items:center;gap:8px;margin-top:8px}
 .spacer{flex:1}
 .btn{background:none;border:none;color:var(--text);width:34px;height:34px;border-radius:8px;flex-shrink:0;
@@ -182,6 +198,13 @@ video::cue{font-size:var(--cue-size,1em)}
 #playBtn,.btn:hover{background:var(--red-dim);color:#fff}
 button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .btn svg{width:20px;height:20px}
+.transport{display:flex;align-items:center;gap:2px}
+.transport .btn{width:40px;height:40px;border-radius:50%}
+.transport .jump svg{width:26px;height:26px}
+.transport .jump-long{color:var(--text2);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;border-radius:10px}
+.transport .jump-long svg{width:18px;height:18px}
+#skipForward{flex-direction:row-reverse}
+#playBtn{margin:0 4px}
 .btn .ico-pause,.btn .ico-mute,.btn .ico-fs-exit{display:none}
 .btn.is-playing .ico-play{display:none}
 .btn.is-playing .ico-pause{display:block}
@@ -227,7 +250,14 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
 .sub-sizes{display:flex;align-items:center;gap:4px;padding:6px 8px 2px;border-top:1px solid var(--line);margin-top:4px}
 .sub-sizes span{font-size:11px;color:var(--text3);margin-right:auto}
 .sub-sizes .qitem{padding:4px 8px;text-align:center}
-@media(max-width:360px){.controls{padding:12px 10px 6px}.row{gap:4px}#vol{width:44px}}
+@media(max-width:900px){#vol{width:60px}.qbtn{max-width:12vw}.row{gap:4px}}
+@media(max-width:720px){#vol{display:none}.controls{padding:12px 10px 6px}.qbtn{padding:7px 6px}}
+@media(max-width:600px){
+  .row{flex-wrap:wrap;margin-top:3px}
+  .transport{flex-basis:100%;justify-content:center;gap:6px}
+  .qbtn{max-width:16vw}.time{font-size:11px;padding:0;gap:2px}
+}
+@media(max-width:370px){.time #timeDur,.time span:not(:last-child){display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head><body data-streambert-player>
@@ -259,10 +289,16 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
       <div id="seekTip" class="seek-tip" hidden></div>
     </div>
     <div class="row">
+      <div class="transport">
+      ${jumpButton("skipBack", -90)}
+      ${jumpButton("jumpBack", -15)}
       <button id="playBtn" class="btn" type="button" aria-label="${escapeHtmlAttr(labels.play)}">
         <svg class="ico-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>
         <svg class="ico-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="5" width="3.6" height="14" rx="1.1"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.1"/></svg>
       </button>
+      ${jumpButton("jumpForward", 15)}
+      ${jumpButton("skipForward", 90)}
+      </div>
       <div class="vol">
         <button id="muteBtn" class="btn" type="button" aria-label="${escapeHtmlAttr(labels.mute)}">
           <svg class="ico-vol" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4Z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.6a8 8 0 0 1 0 10.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -339,7 +375,10 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
   var dragging = false;
   var started = false;
   var lastVolume = 1;
-  var retryTimer = null;
+  var renewable = ${config.renewable === true};
+  var pausedAt = null;
+  var lastPosition = startTime;
+  var refreshSent = false;
   var attempts = { media: 0, network: 0 };
   var activeQuality = -1;
   var lastEmitted = -1;
@@ -372,12 +411,20 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
     return loader.hidden || loader.classList.contains('overlay--fade');
   }
 
+  function requestRefresh(reason) {
+    if (!renewable || (refreshSent && reason !== 'retry')) return;
+    refreshSent = true;
+    var position = Math.max(0, Math.floor(video.currentTime || lastPosition));
+    console.log('__streambert_refresh:' + reason + ':' + position);
+  }
+
   function showError(message) {
     if (message) errorText.textContent = message;
     errorBox.hidden = false;
     loader.hidden = true;
     buffer.hidden = true;
     bigPlay.hidden = true;
+    requestRefresh('error');
   }
 
   function togglePlay() {
@@ -693,7 +740,21 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
   muteBtn.addEventListener('click', toggleMute);
   fsBtn.addEventListener('click', toggleFullscreen);
   vol.addEventListener('input', function () { setVolume(Number(vol.value)); });
-  retry.addEventListener('click', function () { location.reload(); });
+  retry.addEventListener('click', function () {
+    if (renewable) requestRefresh('retry');
+    else location.reload();
+  });
+  function bindJump(id, seconds) {
+    document.getElementById(id).addEventListener('click', function () {
+      if (!isFinite(video.duration) || video.duration <= 0) return;
+      video.currentTime = Math.max(0, Math.min(video.duration - 1, video.currentTime + seconds));
+      showControls();
+    });
+  }
+  bindJump('skipBack', -90);
+  bindJump('jumpBack', -15);
+  bindJump('jumpForward', 15);
+  bindJump('skipForward', 90);
 
   seek.addEventListener('pointerdown', function (event) {
     dragging = true;
@@ -744,6 +805,7 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target === vol && event.key.startsWith('Arrow')) return;
     var key = event.key;
+    if (key === ' ' && event.target.tagName === 'BUTTON') return;
     if (key === ' ' || key === 'k' || key === 'K') { event.preventDefault(); togglePlay(); }
     else if (key === 'ArrowLeft') { event.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); }
     else if (key === 'ArrowRight') { event.preventDefault(); video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10); }
@@ -756,12 +818,26 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
   });
 
   video.addEventListener('loadedmetadata', function () { updateProgress(); updateBuffered(); });
-  video.addEventListener('timeupdate', updateProgress);
+  video.addEventListener('timeupdate', function () {
+    if (video.currentTime > 0) lastPosition = video.currentTime;
+    updateProgress();
+  });
   video.addEventListener('progress', updateBuffered);
   video.addEventListener('durationchange', updateProgress);
   video.addEventListener('volumechange', updateState);
-  video.addEventListener('play', function () { started = true; updateState(); showControls(); });
-  video.addEventListener('pause', function () { updateState(); showControls(); });
+  video.addEventListener('play', function () {
+    var stale = pausedAt !== null && Date.now() - pausedAt >= 60 * 60 * 1000;
+    pausedAt = null;
+    if (stale && renewable) requestRefresh('resume');
+    started = true;
+    updateState();
+    showControls();
+  });
+  video.addEventListener('pause', function () {
+    pausedAt = video.ended ? null : Date.now();
+    updateState();
+    showControls();
+  });
   video.addEventListener('playing', function () {
     started = true;
     buffer.hidden = true;
@@ -846,7 +922,9 @@ button:focus-visible,input:focus-visible,[role=slider]:focus-visible{outline:2px
         try { hls.recoverMediaError(); } catch (e) {}
         return;
       }
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && attempts.network < 2) {
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && attempts.network < 2 &&
+          !(renewable && (data.details === 'manifestLoadError' || data.details === 'manifestLoadTimeOut' ||
+              [401, 403, 410].includes(data.response && data.response.code)))) {
         attempts.network += 1;
         try { hls.startLoad(); } catch (e) {}
         return;

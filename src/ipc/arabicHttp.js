@@ -125,6 +125,7 @@ function requestOnce(urlStr, options) {
     discardBody = false,
   } = options;
 
+  let deadline;
   return new Promise((resolve, reject) => {
     let parsed;
     try {
@@ -176,12 +177,14 @@ function requestOnce(urlStr, options) {
       },
     );
     req.on("error", reject);
-    req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error("timeout"));
-    });
+    // Socket inactivity timers start after connecting. A stalled connection
+    // or a trickling response must also respect the caller's time budget.
+    const expire = () => req.destroy(new Error("timeout"));
+    req.setTimeout(timeoutMs, expire);
+    if (timeoutMs > 0) deadline = setTimeout(expire, timeoutMs);
     if (body) req.write(body);
     req.end();
-  });
+  }).finally(() => clearTimeout(deadline));
 }
 
 // Node rejects header values that contain non-ASCII characters, and several of

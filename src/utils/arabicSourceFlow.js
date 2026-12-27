@@ -76,17 +76,24 @@ export async function resolveArabicFlow(args, { startTime = 0, isCurrent = null 
     return { ok: false, error: "Resolver unavailable" };
   }
 
-  // The site's own name for the title (TMDB alternative titles) is what these
-  // providers index; it is fetched here so the key never leaves the renderer
-  // and a slow metadata call can only cost a short, bounded wait.
-  const { tmdbId, apiKey, altTitles, ...payload } = args || {};
-  const names = Array.isArray(altTitles)
-    ? altTitles
-    : tmdbId != null && apiKey
-      ? await fetchArabicTitles(payload.type, tmdbId, apiKey)
-      : [];
-
-  const res = await api.resolveArabicSource({ ...payload, altTitles: names });
+  // Search right away. Only a title miss needs to wait for TMDB's localized
+  // alternatives. A picked season already has a provider page.
+  const { tmdbId, apiKey, altTitles, reuseChoice, ...payload } = args || {};
+  if (isCurrent && !isCurrent()) return abandoned();
+  const deferred = !Array.isArray(altTitles) && !payload.candidate?.url && tmdbId != null && apiKey
+    ? fetchArabicTitles(payload.type, tmdbId, apiKey) : null;
+  let res = await api.resolveArabicSource({ ...payload, altTitles, deferAltTitles: !!deferred });
+  if (deferred && res?.needsAltTitles) {
+    const names = await deferred;
+    if (isCurrent && !isCurrent()) return abandoned();
+    if (names.length) res = await api.resolveArabicSource({ ...payload, altTitles: names, alternativesOnly: true });
+  }
+  // A remembered hub can move between episodes. Retry without it only once,
+  // and never override a choice the viewer just made for this episode.
+  if (reuseChoice && payload.candidate && !res?.ok && (!isCurrent || isCurrent())) {
+    const fresh = await resolveArabicFlow({ ...args, candidate: null, reuseChoice: false }, { startTime, isCurrent });
+    return { ...fresh, choiceExpired: true };
+  }
   if (!res) return { ok: false, error: "No response from resolver" };
   // The viewer moved on while the resolver was working: nothing to start.
   if (isCurrent && !isCurrent()) return abandoned();
@@ -206,6 +213,7 @@ export async function resolveEmbedwaveFlow(args, { startTime = 0, isCurrent = nu
   const source = res.source;
   const started = await startLocalPlayer({
     url: source.url,
+    renewable: false,
     kind: source.type === "m3u8" ? "m3u8" : "mp4",
     headers: source.headers || {},
     followRedirects: true,
@@ -229,6 +237,7 @@ export async function resolveEmbedwaveFlow(args, { startTime = 0, isCurrent = nu
 
 async function startLocalPlayer({
   url,
+  renewable = true,
   kind,
   headers,
   followRedirects,
@@ -241,6 +250,7 @@ async function startLocalPlayer({
 }) {
   const player = await window.electron.setArabicPlayerVideo({
     url,
+    renewable,
     kind,
     headers,
     followRedirects,

@@ -176,8 +176,11 @@ function openPlayer(config, Hls) {
   let timerId = 0;
   let now = 0;
   let reloads = 0;
+  const signals = [];
   const sandbox = {
     document,
+    console: { log: (message) => signals.push(message) },
+    Date: { now: () => now },
     Hls,
     HTMLMediaElement: mediaState,
     location: {
@@ -209,6 +212,7 @@ function openPlayer(config, Hls) {
     get,
     video,
     document,
+    signals,
     reloads: () => reloads,
     advance(ms) {
       const until = now + ms;
@@ -407,6 +411,41 @@ test("MP4 starts at the requested offset and keeps the selected quality highligh
   assert.ok(video.playCalls > before, "switching quality resumes playback");
   openMenu();
   assert.deepEqual(activeLabels(), ["720p"]);
+});
+
+test("the local control bar offers bounded short and long jumps only for seekable video", () => {
+  const { get, video } = openPlayer();
+  video.currentTime = 35;
+  get("jumpForward").emit("click");
+  assert.equal(video.currentTime, 35);
+  video.duration = 130;
+  get("jumpBack").emit("click");
+  assert.equal(video.currentTime, 20);
+  get("skipForward").emit("click");
+  assert.equal(video.currentTime, 110);
+  get("jumpForward").emit("click");
+  get("jumpForward").emit("click");
+  assert.equal(video.currentTime, 129);
+  get("skipBack").emit("click");
+  get("skipBack").emit("click");
+  assert.equal(video.currentTime, 0);
+});
+
+test("a renewable stream requests a fresh source on retry and after a long pause", () => {
+  const { get, video, advance, signals, reloads } = openPlayer({ renewable: true });
+  video.currentTime = 345;
+  video.pause();
+  advance(15000);
+  video.emit("play");
+  assert.deepEqual(signals, []);
+  video.pause();
+  advance(3 * 60 * 60 * 1000);
+  video.emit("play");
+  assert.deepEqual(signals, ["__streambert_refresh:resume:345"]);
+  video.emit("error");
+  get("retry").emit("click");
+  assert.equal(signals.at(-1), "__streambert_refresh:retry:345");
+  assert.equal(reloads(), 0);
 });
 
 test("one MP4 quality is not shown as a choice and a native error offers a manual retry", () => {

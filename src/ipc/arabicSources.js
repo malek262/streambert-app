@@ -46,6 +46,10 @@ const FASELHD_MIN_GAP_MS = 1100;
 const AKWAM_INDEX_TTL = 24 * 60 * 60 * 1000;
 /** Alternates tried after a dead stream, never an unrelated title. */
 const MAX_RETRIES = 3;
+// A small playback probe should not hold up the next available quality.
+const PROBE_TIMEOUT_MS = 6000;
+const isErrorDocument = response =>
+  /^(?:text\/html|application\/(?:json|xhtml\+xml))\b/i.test(response.headers?.["content-type"] || "");
 
 // Navigation links that show up in provider search fragments
 const JUNK_TITLES =
@@ -210,7 +214,7 @@ function createLayer(options = {}) {
     try {
       return await fn();
     } catch (error) {
-      if (!isHostFailure(error)) throw error;
+      if (!isHostFailure(error) && error?.code !== "EMPTY_PROVIDER_HOME") throw error;
       domains.markDead(sourceId, ctx.base, error?.message || error);
       const next = await domains.resolveBase(sourceId, { jar: ctx.jar, skip: ctx.base });
       if (!next) throw error;
@@ -1207,22 +1211,13 @@ function createLayer(options = {}) {
 
     return withBase("wecima", ctx, async () => {
       ctx.report("search");
-      // The nonce lives on the home page; it is the same for every episode.
-      const config = await remember(pageMemo, `wecima:nonce:${ctx.base}`, async () => {
-        const home = await ctx.http.getText(`${ctx.base}/`, {
-          jar: ctx.jar,
-          headers: siteHeaders(ctx),
-        });
-        const parsed = mods.parseWecimaNonce(home);
-        if (!parsed) throw new Error("wecima search endpoint not found");
-        return parsed;
-      });
-
       // The live search is AND-style (a season-qualified query returns nothing)
       // and caps at 8 items, so it only ever receives the bare titles.
       const bare = args.bareQueries?.length ? args.bareQueries : queries;
-      const search = async (query) => {
-        const hits = [];
+      const nonceKey = `wecima:nonce:${ctx.base}`;
+      let config;
+      const liveSearch = async (query) => {
+        if (!config) return [];
         const res = await ctx.http.postForm(
           config.ajax,
           { action: "wecima_live_search", nonce: config.nonce, q: query },
@@ -1231,26 +1226,43 @@ function createLayer(options = {}) {
             headers: siteHeaders(ctx, { "X-Requested-With": "XMLHttpRequest" }),
           },
         );
+        if (res.status === 403 || res.body?.trim() === "-1") pageMemo.remove(nonceKey);
         if (res.status < 200 || res.status >= 300) throw httpError(config.ajax, res.status);
-        hits.push(...mods.parseWecimaSearch(res.body));
-
-        // The WP REST search needs no nonce and is not capped at 8 items, so a
-        // title the live index misses is still found.
-        try {
-          const rest = await ctx.http.getText(
+        return mods.parseWecimaSearch(res.body);
+      };
+      // REST has its own index and works independently of the live-search nonce.
+      const search = async (query) => {
+        const results = await Promise.allSettled([
+          liveSearch(query),
+          ctx.http.getText(
             `${ctx.base}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=20`,
             { jar: ctx.jar, headers: siteHeaders(ctx) },
-          );
-          hits.push(...mods.parseWecimaRestSearch(rest));
-        } catch (error) {
-          log(`wecima rest search failed → ${error?.message || error}`);
-        }
+          ).then(mods.parseWecimaRestSearch),
+        ]);
+        const hits = results.flatMap(result => result.value || []);
+        const failure = results.find(result => isHostFailure(result.reason));
+        if (!hits.length && failure) throw failure.reason;
         return hits;
       };
 
+      if (!args.candidate?.url) {
+        try {
+          config = await remember(pageMemo, nonceKey, async () => {
+            const home = await ctx.http.getText(`${ctx.base}/`, { jar: ctx.jar, headers: siteHeaders(ctx) });
+            // A retired seed can serve the default HTTP 200 page indefinitely.
+            if (/<title>\s*Welcome to nginx!\s*<\/title>/i.test(home)) {
+              throw Object.assign(new Error("Provider homepage unavailable"), { code: "EMPTY_PROVIDER_HOME" });
+            }
+            return mods.parseWecimaNonce(home) || undefined;
+          });
+        } catch (error) {
+          if (error.code === "EMPTY_PROVIDER_HOME" || isHostFailure(error)) throw error;
+        }
+      }
+
       const candidates = args.candidate?.url
         ? [args.candidate]
-        : await searchCandidates(ctx, { ...args, queries: bare }, search);
+        : await searchCandidates(ctx, { ...args, queries: bare }, search, { concurrency: 2 });
       if (!candidates.length) return null;
       const all = mods.dedupeCandidates(candidates);
 
@@ -1423,11 +1435,9 @@ function createLayer(options = {}) {
    * season, and playing another season's page would answer a different
    * question, so the page's own season is read before its episodes are used.
    */
-  function faselEpisodeOn(html, base, season, episode, { linkSeason = null, ambiguousSeason = false } = {}) {
-    const rows = mods.parseFaselDirectEpisodes(html, base);
+  function faselEpisodeOn({ rows, pageSeason }, season, episode, { linkSeason = null, ambiguousSeason = false } = {}) {
     const exact = rows.find(e => e.number === episode && e.season === season);
     if (exact) return exact.url;
-    const pageSeason = mods.parseFaselPageSeason(html, base);
     if (pageSeason != null && pageSeason !== season) return null;
     if (rows.some(e => e.season != null && e.season !== season)) return null;
     if (pageSeason == null && (ambiguousSeason || linkSeason !== season)) return null;
@@ -1446,39 +1456,61 @@ function createLayer(options = {}) {
    */
   async function faselEpisodePage(ctx, pages, season, episode) {
     const tried = new Set();
+    // Cache only navigation, never watch HTML or player tokens. Re-read a
+    // stale index once when the provider publishes another episode.
+    const index = async (url) => {
+      const key = `faselhd:index:${url}`;
+      const cached = memoOn && episodesMemo.get(key);
+      // Reopening the same episode is also how a viewer retries a stale listing.
+      if (cached && cached.lastEpisode !== episode && cached.rows.some(row => row.number === episode)) {
+        cached.lastEpisode = episode;
+        return cached;
+      }
+      episodesMemo.remove(key);
+      return remember(episodesMemo, key, async () => {
+        const html = await faselGetText(ctx, url);
+        const rows = mods.parseFaselDirectEpisodes(html, ctx.base);
+        return {
+          lastEpisode: episode,
+          links: mods.parseFaselSeasons(html, ctx.base),
+          rows,
+          pageSeason: mods.parseFaselPageSeason(html, ctx.base, rows),
+        };
+      });
+    };
     for (const page of pages) {
       if (!page?.url || tried.has(page.url)) continue;
       tried.add(page.url);
-      let html;
+      let directory;
       try {
-        html = await faselGetText(ctx, page.url);
+        directory = await index(page.url);
       } catch {
         continue;
       }
 
-      const links = mods.parseFaselSeasons(html, ctx.base);
+      const direct = faselEpisodeOn(directory, season, episode);
+      if (direct) return direct;
+      const { links } = directory;
       const exact = pickSeason(links, season);
       const order = [
         ...(exact ? [exact] : []),
         ...links.filter((link) => link !== exact && link.number == null),
       ];
       for (const link of order) {
-        if (!link?.url || link.url === page.url) continue;
-        let seasonHtml;
+        if (!link?.url || tried.has(link.url)) continue;
+        tried.add(link.url);
+        let seasonIndex;
         try {
-          seasonHtml = await faselGetText(ctx, link.url);
+          seasonIndex = await index(link.url);
         } catch {
           continue;
         }
-        const found = faselEpisodeOn(seasonHtml, ctx.base, season, episode, {
+        const found = faselEpisodeOn(seasonIndex, season, episode, {
           linkSeason: link.number,
           ambiguousSeason: links.length > 1 && link.number == null,
         });
         if (found) return found;
       }
-
-      const direct = faselEpisodeOn(html, ctx.base, season, episode);
-      if (direct) return direct;
     }
     return null;
   }
@@ -1502,7 +1534,7 @@ function createLayer(options = {}) {
             },
           );
           if (res.status === 429) {
-            await sleep(2000 * (attempt + 1));
+            if (attempt < 2) await sleep(2000 * (attempt + 1));
             continue;
           }
           if (res.status < 200 || res.status >= 300) {
@@ -1521,12 +1553,17 @@ function createLayer(options = {}) {
       const all = mods.dedupeCandidates(candidates);
 
       ctx.report("match");
-      const selection = select(
+      // A numbered season may have a distinct title on FaselHD. Prefer the
+      // requested season, but keep other hubs as navigation if it is absent.
+      let selection = select(
         all,
         queries,
-        { type, year: args.year, groupByBase: true },
+        { type, year: args.year, season: type === "tv" ? season : null, groupByBase: true },
         ctx,
       );
+      if (!selection.picked && !selection.ambiguous && type === "tv") {
+        selection = select(all, queries, { type, year: args.year, groupByBase: true }, ctx);
+      }
       if (selection.ambiguous) {
         return { needsPicker: true, candidates: toPickerList(selection.ranked) };
       }
@@ -1890,11 +1927,10 @@ function createLayer(options = {}) {
       );
       if (type === "tv") {
         const parts = mods.parseTitleParts(entry.title, entry.url);
-        const contradicts =
-          parts.episode != null && Number(parts.episode) !== episode
-            ? true
-            : parts.season != null && Number(parts.season) !== season;
-        if (contradicts) {
+        // Some cards put the episode only in their badge. A title-only card
+        // must lead through the list, never silently play the featured episode.
+        const number = parts.episode ?? entry.episode;
+        if (number !== episode || (parts.season != null && parts.season !== season)) {
           const episodes = [
             ...mods.parseShahidEpisodeList(entryHtml, ctx.base),
             ...mods.parseShahidEpisodes(entryHtml, ctx.base),
@@ -1994,25 +2030,27 @@ function createLayer(options = {}) {
         // still a live stream.
         try {
           const head = await http.request(result.url, {
+            timeoutMs: PROBE_TIMEOUT_MS,
             jar: ctx.jar,
             headers,
             method: "HEAD",
             followRedirects,
             maxBytes: 4096,
           });
-          if (alive(head.status)) return true;
+          if (alive(head.status)) return !isErrorDocument(head);
           if (!undecided(head.status)) return false;
         } catch {
           // fall through to the ranged GET
         }
         try {
           const res = await http.request(result.url, {
+            timeoutMs: PROBE_TIMEOUT_MS,
             jar: ctx.jar,
             headers: { ...headers, Range: "bytes=0-1" },
             followRedirects,
             maxBytes: 65536,
           });
-          if (alive(res.status)) return true;
+          if (alive(res.status)) return !isErrorDocument(res);
           // The player refuses to follow redirects for this source, so a
           // redirect here means the player would show nothing.
           return false;
@@ -2023,6 +2061,7 @@ function createLayer(options = {}) {
 
       if (result.kind === "m3u8") {
         const master = await http.request(result.url, {
+          timeoutMs: PROBE_TIMEOUT_MS,
           jar: ctx.jar,
           headers,
           maxBytes: 1000000,
@@ -2037,7 +2076,7 @@ function createLayer(options = {}) {
           const variant = firstUri(master.body);
           if (!variant) return false;
           media = await http.request(new URL(variant, master.url).href, {
-            jar: ctx.jar, headers, maxBytes: 1000000,
+            jar: ctx.jar, headers, maxBytes: 1000000, timeoutMs: PROBE_TIMEOUT_MS,
           });
           if (!alive(media.status) || !media.body.trimStart().startsWith("#EXTM3U")) return false;
         }
@@ -2045,11 +2084,12 @@ function createLayer(options = {}) {
         if (!segment || !/^#EXTINF:/m.test(media.body)) return false;
         try {
           const segRes = await http.request(new URL(segment, media.url).href, {
+            timeoutMs: PROBE_TIMEOUT_MS,
             jar: ctx.jar,
             headers: { ...headers, Range: "bytes=0-1" },
             maxBytes: 65536,
           });
-          return alive(segRes.status);
+          return alive(segRes.status) && !isErrorDocument(segRes);
         } catch (error) {
           return alive(error?.status) && /too large/i.test(String(error?.message || ""));
         }
@@ -2177,6 +2217,9 @@ function createLayer(options = {}) {
     const strip = ({ sawStream: _sawStream, ...rest }) => rest;
 
     try {
+      if (args.alternativesOnly && altTitles.length && !args.candidate?.url) {
+        return strip(await runPass(allQueries, allBareQueries));
+      }
       const first = await runPass(queries, bareQueries);
       // A title the provider does not carry under the name the viewer knows is
       // looked up again under the names its own audience uses. A dead stream
@@ -2187,7 +2230,12 @@ function createLayer(options = {}) {
         !first.sawStream &&
         altTitles.length > 0 &&
         !args?.candidate?.url;
-      if (!retryWithAltNames) return strip(first);
+      if (!retryWithAltNames) {
+        if (args.deferAltTitles && !first.ok && !first.needsPicker && !first.sawStream && !args.candidate?.url) {
+          return { ...strip(first), needsAltTitles: true };
+        }
+        return strip(first);
+      }
       log(`${sourceId}: retrying with the provider's own titles (${altTitles.join(" / ")})`);
       return strip(await runPass(allQueries, allBareQueries));
     } catch (error) {
@@ -2290,7 +2338,7 @@ function createLayer(options = {}) {
     try {
       if (sourceId === "mycima" || sourceId === "wecima") {
         const result = await resolveWatchPage(ctx, url, null, serverId);
-      return result ? { ok: true, source: sourceId, ...result } : dead;
+        return result ? { ok: true, source: sourceId, ...result } : dead;
       }
 
       if (sourceId === "faselhd") {
@@ -2623,6 +2671,8 @@ function register() {
         type: args.type === "tv" ? "tv" : "movie",
         title: asString(args.title),
         originalTitle: asString(args.originalTitle),
+        deferAltTitles: args.deferAltTitles === true,
+        alternativesOnly: args.alternativesOnly === true,
         altTitles: Array.isArray(args.altTitles)
           ? args.altTitles.slice(0, 8).map((value) => asString(value, 160)).filter(Boolean)
           : [],

@@ -50,6 +50,8 @@ export default function EmbedwaveSourcePicker({
   useEffect(() => {
     const handler = (e) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         if (selected) {
           clearSelection();
         } else {
@@ -57,8 +59,8 @@ export default function EmbedwaveSourcePicker({
         }
       }
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
   }, [onClose, selected]);
 
   // Closing the dialog invalidates whatever file list is still in flight.
@@ -123,8 +125,8 @@ export default function EmbedwaveSourcePicker({
   };
 
   return (
-    <div className="blocked-modal-overlay" onClick={onClose}>
-      <div className="arabic-picker" onClick={(e) => e.stopPropagation()}>
+    <div className="blocked-modal-overlay arabic-servers-overlay" onClick={onClose}>
+      <div className="arabic-picker" role="dialog" aria-modal="true" aria-label={t("sources.embedwave.title")} onClick={(e) => e.stopPropagation()}>
         <div className="blocked-modal-header">
           <div className="blocked-modal-title">
             {selected
@@ -133,6 +135,7 @@ export default function EmbedwaveSourcePicker({
           </div>
           <button
             className="blocked-modal-close"
+            data-gamepad-close
             onClick={onClose}
             title={t("common.close")}
           >

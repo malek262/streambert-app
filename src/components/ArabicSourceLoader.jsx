@@ -38,7 +38,7 @@ export default function ArabicSourceLoader({ playerStarting }) {
     <>
       <div className="spinner" />
       <span style={{ fontSize: 14, color: "var(--text2)" }}>
-        {t("sources.resolving")}
+        {t(STEPS[current].labelKey)}
       </span>
       <div
         style={{

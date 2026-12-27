@@ -999,10 +999,10 @@ function parseFaselDirectEpisodes(html, base) {
  * episodes it lists carry the ordinal, and so does its own heading.
  * @returns {number|null}
  */
-function parseFaselPageSeason(html, base) {
+function parseFaselPageSeason(html, base, episodes = parseFaselDirectEpisodes(html, base)) {
   const text = String(html ?? "");
   const counts = new Set();
-  for (const entry of parseFaselDirectEpisodes(text, base)) {
+  for (const entry of episodes) {
     if (entry.season == null) continue;
     counts.add(entry.season);
   }

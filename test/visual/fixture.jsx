@@ -6,7 +6,9 @@ import "../../src/styles/cards.css";
 import "../../src/styles/detail.css";
 import DiscoverBuilder from "../../src/components/discover/DiscoverBuilder";
 import { createModel, getPresets } from "../../src/utils/discoveryModel.mjs";
-import { PrimaryRating } from "../../src/components/RatingsPanel";
+import { PrimaryRating, RatingChips } from "../../src/components/RatingsPanel";
+import PlayerDialogs from "../../src/components/PlayerDialogs";
+import ArabicSourcePicker from "../../src/components/ArabicSourcePicker";
 import { RankedShelf } from "../../src/components/HomeRow";
 import Sidebar from "../../src/components/Sidebar";
 import MediaCard from "../../src/components/MediaCard";
@@ -193,6 +195,31 @@ function SessionFixture() {
   );
 }
 
+function PlaybackFixture() {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState(null);
+  return (
+    <main className="detail-page" style={{ padding: 20 }}>
+      <div className="detail-ratings">
+        <PrimaryRating ratings={{ imdb: { value: 8.4, votes: 31400 } }} />
+        <RatingChips ratings={{ tomatoes: { value: 80 }, letterboxd: { value: 4.4 }, trakt: { value: 87 } }} />
+      </div>
+      <div className="player-wrap" data-picked={picked} />
+      <button data-open-picker onClick={() => setOpen(true)}>Pick title</button>
+      {open && (
+        <PlayerDialogs>
+          <ArabicSourcePicker
+            sourceLabel="FaselHD"
+            candidates={[1, 2].map(id => ({ id, title: `مسلسل Example ${id}`, type: "tv", season: 1 }))}
+            onClose={() => setOpen(false)}
+            onPick={candidate => { setPicked(candidate.id); setOpen(false); }}
+          />
+        </PlayerDialogs>
+      )}
+    </main>
+  );
+}
+
 function Fixture() {
   const [model, setModel] = useState(createModel);
   return (
@@ -219,5 +246,5 @@ const shelf = view === "shelf";
 const session = view === "session";
 if (shelf || session) document.body.classList.add("no-anim");
 createRoot(document.getElementById("root")).render(
-  session ? <SessionFixture /> : shelf ? <ShelfFixture /> : <Fixture />,
+  view === "playback" ? <PlaybackFixture /> : session ? <SessionFixture /> : shelf ? <ShelfFixture /> : <Fixture />,
 );

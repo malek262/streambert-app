@@ -245,8 +245,7 @@ function PlaybackAttempt({ channel, onResult, onRetry, onStop, wrapRef, fullscre
     };
   }, [source, channel.key, direct, expected, onResult]);
 
-  // A broadcaster's player has no shortcuts of its own, so the app's skip
-  // controls go into it. The app's own player page (a custom channel) already
+  // Add keyboard playback to the broadcaster's guest. A custom channel already
   // answers Space and the arrows, and a second handler would jump twice.
   useEffect(() => {
     const guest = guestRef.current;

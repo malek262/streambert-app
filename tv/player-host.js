@@ -78,6 +78,7 @@ async function setPlayerVideo(args = {}, flavor = "hianime") {
   const html = buildPlayerPage(
     {
       url,
+      renewable: args.renewable === true,
       kind: args.kind || (/\.m3u8(\?|$)/i.test(url) ? "m3u8" : "mp4"),
       subtitle: args.subtitle || null,
       subtitleLang: flavor === "arabic" ? "ar" : args.subtitleLang,
